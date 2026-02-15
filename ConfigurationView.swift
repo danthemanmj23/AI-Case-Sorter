@@ -157,6 +157,9 @@ struct ConfigurationView: View {
                                 get: { Double(appState.serial.config.feedSpeed) },
                                 set: { appState.serial.config.feedSpeed = Int($0) }
                             ), in: 1...100)
+                            .onChange(of: appState.serial.config.feedSpeed) { _, newValue in
+                                Task { await appState.serial.setFeedSpeed(newValue) }
+                            }
                             Text("\(appState.serial.config.feedSpeed)%").frame(width: 40)
                         }
 
@@ -166,6 +169,9 @@ struct ConfigurationView: View {
                                 get: { Double(appState.serial.config.sortSpeed) },
                                 set: { appState.serial.config.sortSpeed = Int($0) }
                             ), in: 1...100)
+                            .onChange(of: appState.serial.config.sortSpeed) { _, newValue in
+                                Task { await appState.serial.setSortSpeed(newValue) }
+                            }
                             Text("\(appState.serial.config.sortSpeed)%").frame(width: 40)
                         }
                     }
@@ -181,6 +187,9 @@ struct ConfigurationView: View {
                                 get: { Double(appState.serial.config.ledBrightness) },
                                 set: { appState.serial.config.ledBrightness = Int($0) }
                             ), in: 0...255)
+                            .onChange(of: appState.serial.config.ledBrightness) { _, newValue in
+                                Task { await appState.serial.setLED(newValue) }
+                            }
                             Text("\(appState.serial.config.ledBrightness)").frame(width: 40)
                         }
 
@@ -190,6 +199,9 @@ struct ConfigurationView: View {
                                 get: { Double(appState.serial.config.fanSpeed) },
                                 set: { appState.serial.config.fanSpeed = Int($0) }
                             ), in: 0...100)
+                            .onChange(of: appState.serial.config.fanSpeed) { _, newValue in
+                                Task { await appState.serial.setFan(newValue) }
+                            }
                             Text("\(appState.serial.config.fanSpeed)%").frame(width: 40)
                         }
                     }
