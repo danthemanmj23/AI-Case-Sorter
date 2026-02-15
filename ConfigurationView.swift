@@ -1,0 +1,149 @@
+//
+//  ConfigurationView.swift
+//  AICaseSorter
+//
+
+import SwiftUI
+
+struct ConfigurationView: View {
+    @EnvironmentObject var appState: AppState
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                // Hardware Connection
+                GroupBox("Hardware Connection") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Picker("Serial Port", selection: .constant("")) {
+                                Text("Select...").tag("")
+                                ForEach(appState.serial.availablePorts) { port in
+                                    Text(port.name.isEmpty ? port.path : port.name).tag(port.path)
+                                }
+                            }
+                            .frame(maxWidth: 300)
+
+                            Button(action: { appState.serial.scanForPorts() }) {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                        }
+
+                        HStack {
+                            Circle()
+                                .fill(appState.serial.connectionState.isConnected ? Color.green : Color.gray)
+                                .frame(width: 10, height: 10)
+                            Text(appState.serial.connectionState.isConnected ? "Connected" : "Disconnected")
+
+                            Spacer()
+
+                            if appState.serial.connectionState.isConnected {
+                                Button("Disconnect") { appState.serial.disconnect() }
+                            } else {
+                                Button("Connect") {
+                                    Task { await appState.serial.connectToFirstAvailable() }
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                        }
+
+                        if appState.serial.connectionState.isConnected {
+                            HStack {
+                                Text("Board: \(appState.serial.boardVersion.rawValue)")
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button("Home Motors") {
+                                    Task { await appState.serial.homeAll() }
+                                }
+                            }
+                        }
+                    }
+                    .padding()
+                }
+
+                // Camera
+                GroupBox("Camera") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Picker("Camera", selection: .constant("")) {
+                                Text("Select...").tag("")
+                                ForEach(appState.camera.availableCameras) { cam in
+                                    Text(cam.name).tag(cam.id)
+                                }
+                            }
+                            .frame(maxWidth: 300)
+
+                            Button(action: { appState.camera.scanForCameras() }) {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                        }
+
+                        HStack {
+                            Label(appState.camera.isCapturing ? "Active" : "Inactive",
+                                  systemImage: appState.camera.isCapturing ? "camera.fill" : "camera")
+
+                            Spacer()
+
+                            if appState.camera.isCapturing {
+                                Button("Stop") { appState.camera.stopCapture() }
+                            } else {
+                                Button("Start Preview") { appState.camera.startCapture() }
+                                    .buttonStyle(.borderedProminent)
+                            }
+                        }
+                    }
+                    .padding()
+                }
+
+                // Motor Settings
+                GroupBox("Motor Settings") {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack {
+                            Text("Feed Speed:")
+                            Slider(value: Binding(
+                                get: { Double(appState.serial.config.feedSpeed) },
+                                set: { appState.serial.config.feedSpeed = Int($0) }
+                            ), in: 1...100)
+                            Text("\(appState.serial.config.feedSpeed)%").frame(width: 40)
+                        }
+
+                        HStack {
+                            Text("Sort Speed:")
+                            Slider(value: Binding(
+                                get: { Double(appState.serial.config.sortSpeed) },
+                                set: { appState.serial.config.sortSpeed = Int($0) }
+                            ), in: 1...100)
+                            Text("\(appState.serial.config.sortSpeed)%").frame(width: 40)
+                        }
+                    }
+                    .padding()
+                }
+
+                // Peripherals
+                GroupBox("Peripherals") {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack {
+                            Text("LED Brightness:")
+                            Slider(value: Binding(
+                                get: { Double(appState.serial.config.ledBrightness) },
+                                set: { appState.serial.config.ledBrightness = Int($0) }
+                            ), in: 0...255)
+                            Text("\(appState.serial.config.ledBrightness)").frame(width: 40)
+                        }
+
+                        HStack {
+                            Text("Fan Speed:")
+                            Slider(value: Binding(
+                                get: { Double(appState.serial.config.fanSpeed) },
+                                set: { appState.serial.config.fanSpeed = Int($0) }
+                            ), in: 0...100)
+                            Text("\(appState.serial.config.fanSpeed)%").frame(width: 40)
+                        }
+                    }
+                    .padding()
+                }
+            }
+            .padding()
+        }
+        .navigationTitle("Configuration")
+    }
+}

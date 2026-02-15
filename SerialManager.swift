@@ -1,0 +1,162 @@
+//
+//  SerialManager.swift
+//  AICaseSorter
+//
+
+import Foundation
+import Combine
+import IOKit
+import IOKit.serial
+
+@MainActor
+class SerialManager: ObservableObject {
+    @Published var connectionState: ConnectionState = .disconnected
+    @Published var availablePorts: [SerialPort] = []
+    @Published var boardVersion: BoardVersion = .unknown
+    @Published var config = HardwareConfig()
+
+    private var fileDescriptor: Int32 = -1
+    private var readSource: DispatchSourceRead?
+
+    struct SerialPort: Identifiable, Hashable {
+        let id: String
+        let path: String
+        let name: String
+    }
+
+    init() {
+        scanForPorts()
+    }
+
+    func scanForPorts() {
+        var ports: [SerialPort] = []
+        let matchingDict = IOServiceMatching(kIOSerialBSDServiceValue)
+        var iterator: io_iterator_t = 0
+
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, matchingDict, &iterator) == KERN_SUCCESS else {
+            availablePorts = []
+            return
+        }
+
+        var service = IOIteratorNext(iterator)
+        while service != 0 {
+            if let pathCF = IORegistryEntryCreateCFProperty(service, kIOCalloutDeviceKey as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String {
+                let name = IORegistryEntryCreateCFProperty(service, kIOTTYDeviceKey as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String ?? ""
+                if pathCF.contains("cu.") {
+                    ports.append(SerialPort(id: pathCF, path: pathCF, name: name))
+                }
+            }
+            IOObjectRelease(service)
+            service = IOIteratorNext(iterator)
+        }
+        IOObjectRelease(iterator)
+        availablePorts = ports.sorted { $0.path < $1.path }
+    }
+
+    func connect(to port: SerialPort) async throws {
+        connectionState = .connecting
+
+        fileDescriptor = open(port.path, O_RDWR | O_NOCTTY | O_NONBLOCK)
+        guard fileDescriptor != -1 else {
+            connectionState = .error("Failed to open port")
+            throw NSError(domain: "Serial", code: 1)
+        }
+
+        var options = termios()
+        tcgetattr(fileDescriptor, &options)
+        cfsetispeed(&options, speed_t(B9600))
+        cfsetospeed(&options, speed_t(B9600))
+        options.c_cflag |= UInt(CS8 | CREAD | CLOCAL)
+        options.c_cflag &= ~UInt(PARENB | CSTOPB)
+        options.c_lflag &= ~UInt(ICANON | ECHO | ECHOE | ISIG)
+        options.c_oflag &= ~UInt(OPOST)
+        tcsetattr(fileDescriptor, TCSANOW, &options)
+        tcflush(fileDescriptor, TCIOFLUSH)
+
+        setupReadSource()
+        connectionState = .connected
+
+        try await Task.sleep(for: .milliseconds(500))
+        await sendRaw("version")
+    }
+
+    func connectToFirstAvailable() async {
+        scanForPorts()
+        guard let port = availablePorts.first else {
+            connectionState = .error("No ports found")
+            return
+        }
+        try? await connect(to: port)
+    }
+
+    func disconnect() {
+        readSource?.cancel()
+        readSource = nil
+        if fileDescriptor != -1 {
+            close(fileDescriptor)
+            fileDescriptor = -1
+        }
+        connectionState = .disconnected
+    }
+
+    func sendRaw(_ command: String) async {
+        guard connectionState.isConnected, fileDescriptor != -1 else { return }
+        let data = (command + "\n").data(using: .utf8)!
+        data.withUnsafeBytes { _ = write(fileDescriptor, $0.baseAddress!, $0.count) }
+        try? await Task.sleep(for: .milliseconds(50))
+    }
+
+    func homeAll() async {
+        await sendRaw("homefeeder")
+        try? await Task.sleep(for: .milliseconds(500))
+        await sendRaw("homesorter")
+    }
+
+    func feedNext() async {
+        await sendRaw("xf:0")
+    }
+
+    func sortTo(_ slot: Int) async {
+        await sendRaw("sortto:\(slot)")
+    }
+
+    func setFeedSpeed(_ speed: Int) async {
+        config.feedSpeed = max(1, min(100, speed))
+        await sendRaw("feedspeed:\(config.feedSpeed)")
+    }
+
+    func setSortSpeed(_ speed: Int) async {
+        config.sortSpeed = max(1, min(100, speed))
+        await sendRaw("sortspeed:\(config.sortSpeed)")
+    }
+
+    func setLED(_ brightness: Int) async {
+        config.ledBrightness = max(0, min(255, brightness))
+        await sendRaw("cameraledlevel:\(config.ledBrightness)")
+    }
+
+    func setFan(_ speed: Int) async {
+        config.fanSpeed = max(0, min(100, speed))
+        await sendRaw("fan:\(config.fanSpeed)")
+    }
+
+    private func setupReadSource() {
+        let source = DispatchSource.makeReadSource(fileDescriptor: fileDescriptor, queue: .global())
+        source.setEventHandler { [weak self] in
+            var buffer = [UInt8](repeating: 0, count: 256)
+            let bytesRead = read(self?.fileDescriptor ?? -1, &buffer, 256)
+            if bytesRead > 0, let response = String(bytes: buffer[0..<bytesRead], encoding: .utf8) {
+                Task { @MainActor in
+                    self?.parseResponse(response)
+                }
+            }
+        }
+        source.resume()
+        readSource = source
+    }
+
+    private func parseResponse(_ response: String) {
+        if response.contains("1.7") { boardVersion = .v1_7 }
+        else if response.contains("1.6") { boardVersion = .v1_6 }
+    }
+}
