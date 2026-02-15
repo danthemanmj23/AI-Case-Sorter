@@ -7,6 +7,8 @@ import SwiftUI
 
 struct ConfigurationView: View {
     @EnvironmentObject var appState: AppState
+    @State private var selectedPortId: String = ""
+    @State private var selectedCameraId: String = ""
 
     var body: some View {
         ScrollView {
@@ -15,10 +17,10 @@ struct ConfigurationView: View {
                 GroupBox("Hardware Connection") {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Picker("Serial Port", selection: .constant("")) {
+                            Picker("Serial Port", selection: $selectedPortId) {
                                 Text("Select...").tag("")
                                 ForEach(appState.serial.availablePorts) { port in
-                                    Text(port.name.isEmpty ? port.path : port.name).tag(port.path)
+                                    Text(port.name.isEmpty ? port.path : port.name).tag(port.id)
                                 }
                             }
                             .frame(maxWidth: 300)
@@ -40,7 +42,13 @@ struct ConfigurationView: View {
                                 Button("Disconnect") { appState.serial.disconnect() }
                             } else {
                                 Button("Connect") {
-                                    Task { await appState.serial.connectToFirstAvailable() }
+                                    Task {
+                                        if let port = appState.serial.availablePorts.first(where: { $0.id == selectedPortId }) {
+                                            try? await appState.serial.connect(to: port)
+                                        } else {
+                                            await appState.serial.connectToFirstAvailable()
+                                        }
+                                    }
                                 }
                                 .buttonStyle(.borderedProminent)
                             }
@@ -64,7 +72,7 @@ struct ConfigurationView: View {
                 GroupBox("Camera") {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Picker("Camera", selection: .constant("")) {
+                            Picker("Camera", selection: $selectedCameraId) {
                                 Text("Select...").tag("")
                                 ForEach(appState.camera.availableCameras) { cam in
                                     Text(cam.name).tag(cam.id)
@@ -86,8 +94,14 @@ struct ConfigurationView: View {
                             if appState.camera.isCapturing {
                                 Button("Stop") { appState.camera.stopCapture() }
                             } else {
-                                Button("Start Preview") { appState.camera.startCapture() }
-                                    .buttonStyle(.borderedProminent)
+                                Button("Start Preview") {
+                                    if let camera = appState.camera.availableCameras.first(where: { $0.id == selectedCameraId }) {
+                                        appState.camera.startCapture(with: camera)
+                                    } else {
+                                        appState.camera.startCapture()
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
                             }
                         }
                     }
