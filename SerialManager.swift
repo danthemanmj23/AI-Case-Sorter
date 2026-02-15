@@ -54,13 +54,19 @@ class SerialManager: ObservableObject {
     }
 
     func connect(to port: SerialPort) async throws {
+        print("Attempting to connect to: \(port.path)")
         connectionState = .connecting
 
         fileDescriptor = open(port.path, O_RDWR | O_NOCTTY | O_NONBLOCK)
         guard fileDescriptor != -1 else {
-            connectionState = .error("Failed to open port")
-            throw NSError(domain: "Serial", code: 1)
+            let errorCode = errno
+            let errorMsg = String(cString: strerror(errorCode))
+            print("Failed to open port: \(errorMsg) (errno: \(errorCode))")
+            connectionState = .error("Failed to open: \(errorMsg)")
+            throw NSError(domain: "Serial", code: Int(errorCode), userInfo: [NSLocalizedDescriptionKey: errorMsg])
         }
+
+        print("Port opened successfully, fd: \(fileDescriptor)")
 
         var options = termios()
         tcgetattr(fileDescriptor, &options)
@@ -75,6 +81,7 @@ class SerialManager: ObservableObject {
 
         setupReadSource()
         connectionState = .connected
+        print("Connection established!")
 
         try await Task.sleep(for: .milliseconds(500))
         await sendRaw("version")

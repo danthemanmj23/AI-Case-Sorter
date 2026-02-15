@@ -10,6 +10,24 @@ struct ConfigurationView: View {
     @State private var selectedPortId: String = ""
     @State private var selectedCameraId: String = ""
 
+    private var statusColor: Color {
+        switch appState.serial.connectionState {
+        case .connected: return .green
+        case .connecting: return .yellow
+        case .error: return .red
+        case .disconnected: return .gray
+        }
+    }
+
+    private var statusText: String {
+        switch appState.serial.connectionState {
+        case .connected: return "Connected"
+        case .connecting: return "Connecting..."
+        case .error(let msg): return "Error: \(msg)"
+        case .disconnected: return "Disconnected"
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
@@ -32,9 +50,9 @@ struct ConfigurationView: View {
 
                         HStack {
                             Circle()
-                                .fill(appState.serial.connectionState.isConnected ? Color.green : Color.gray)
+                                .fill(statusColor)
                                 .frame(width: 10, height: 10)
-                            Text(appState.serial.connectionState.isConnected ? "Connected" : "Disconnected")
+                            Text(statusText)
 
                             Spacer()
 
@@ -42,10 +60,14 @@ struct ConfigurationView: View {
                                 Button("Disconnect") { appState.serial.disconnect() }
                             } else {
                                 Button("Connect") {
+                                    print("Connect button pressed, selectedPortId: '\(selectedPortId)'")
+                                    print("Available ports: \(appState.serial.availablePorts.map { $0.id })")
                                     Task {
                                         if let port = appState.serial.availablePorts.first(where: { $0.id == selectedPortId }) {
+                                            print("Found matching port: \(port.path)")
                                             try? await appState.serial.connect(to: port)
                                         } else {
+                                            print("No matching port, connecting to first available")
                                             await appState.serial.connectToFirstAvailable()
                                         }
                                     }
