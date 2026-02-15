@@ -93,6 +93,24 @@ struct ConfigurationView: View {
                 // Camera
                 GroupBox("Camera") {
                     VStack(alignment: .leading, spacing: 12) {
+                        // Camera Preview
+                        if appState.camera.isCapturing {
+                            if let frame = appState.camera.currentFrame {
+                                Image(decorative: frame, scale: 1.0)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .frame(maxHeight: 200)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                            } else {
+                                RoundedRectangle(cornerRadius: 8)
+                                    .fill(Color.black)
+                                    .frame(height: 200)
+                                    .overlay {
+                                        ProgressView()
+                                    }
+                            }
+                        }
+
                         HStack {
                             Picker("Camera", selection: $selectedCameraId) {
                                 Text("Select...").tag("")
