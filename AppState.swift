@@ -20,8 +20,26 @@ class AppState: ObservableObject {
     @Published var errorMessage: String?
     @Published var showError = false
 
+    private var cancellables = Set<AnyCancellable>()
+
     init() {
         loadData()
+        setupBindings()
+    }
+
+    private func setupBindings() {
+        // Forward objectWillChange from nested ObservableObjects
+        serial.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }.store(in: &cancellables)
+
+        camera.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }.store(in: &cancellables)
+
+        ml.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }.store(in: &cancellables)
     }
 
     func loadData() {
