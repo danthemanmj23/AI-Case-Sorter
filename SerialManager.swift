@@ -14,6 +14,7 @@ class SerialManager: ObservableObject {
     @Published var availablePorts: [SerialPort] = []
     @Published var boardVersion: BoardVersion = .unknown
     @Published var config = HardwareConfig()
+    @Published var imageProcessingConfig = ImageProcessingConfig()
 
     private var fileDescriptor: Int32 = -1
     private var readSource: DispatchSourceRead?
@@ -145,6 +146,66 @@ class SerialManager: ObservableObject {
     func setFan(_ speed: Int) async {
         config.fanSpeed = max(0, min(100, speed))
         await sendRaw("fan:\(config.fanSpeed)")
+    }
+
+    // Additional motor commands
+    func testFeed() async {
+        await sendRaw("xf:0")
+    }
+
+    func testSorterSlot(_ slot: Int) async {
+        await sendRaw("sortto:\(slot)")
+    }
+
+    func homeFeed() async {
+        await sendRaw("homefeeder")
+    }
+
+    func homeSorter() async {
+        await sendRaw("homesorter")
+    }
+
+    func setFeedCycleSteps(_ steps: Int) async {
+        config.feedCycleSteps = steps
+        await sendRaw("feedsteps:\(steps)")
+    }
+
+    func setSlotStepInc(_ steps: Int) async {
+        config.slotStepInc = steps
+        await sendRaw("sortsteps:\(steps)")
+    }
+
+    func setFeedHomingOffset(_ offset: Int) async {
+        config.feedHomingOffset = offset
+        await sendRaw("feedhomeoffset:\(offset)")
+    }
+
+    func setSortHomingOffset(_ offset: Int) async {
+        config.sortHomingOffset = offset
+        await sendRaw("sorthomeoffset:\(offset)")
+    }
+
+    func setSlotDropDelay(_ delay: Int) async {
+        config.slotDropDelay = delay
+        await sendRaw("slotdropdelay:\(delay)")
+    }
+
+    func setNotificationDelay(_ delay: Int) async {
+        config.notificationDelay = delay
+        await sendRaw("notifydelay:\(delay)")
+    }
+
+    func setMotorStandby(_ seconds: Int) async {
+        config.motorStandby = seconds
+        await sendRaw("motorstandby:\(seconds)")
+    }
+
+    func saveSettings() async {
+        await sendRaw("savesettings")
+    }
+
+    func getConfig() async {
+        await sendRaw("getconfig")
     }
 
     private func setupReadSource() {

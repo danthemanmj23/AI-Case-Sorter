@@ -105,6 +105,33 @@ enum PrimerMaskMode: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum DetectionMode: String, Codable, CaseIterable, Identifiable {
+    case automatic = "Automatic"
+    case manual = "Manual"
+    case hybrid = "Hybrid"
+
+    var id: String { rawValue }
+}
+
+enum RunMode: String, Codable, CaseIterable, Identifiable {
+    case singleHighest = "Single Image Highest Confidence"
+    case multiHighest = "Multi-Image Highest Confidence"
+    case highestAverage = "Highest Average Confidence"
+    case popularHighestAverage = "Popular Highest Average"
+
+    var id: String { rawValue }
+}
+
+enum ButtonMode: String, Codable, CaseIterable, Identifiable {
+    case standard = "Standard"
+    case addFeed = "Add → Feed"
+    case feedAddFeedSaveAddFeed = "Feed, Add, Feed, Save, Add, Feed"
+    case saveAdd = "Save, Add"
+    case saveAddFeed = "Save, Add, Feed"
+
+    var id: String { rawValue }
+}
+
 enum BoardVersion: String, Codable {
     case v1_6 = "v1.6"
     case v1_7 = "v1.7"
@@ -135,24 +162,71 @@ enum PredictionMode: String, Codable, CaseIterable, Identifiable {
 // MARK: - Configurations
 
 struct HardwareConfig: Codable {
-    var feedSpeed: Int = 50
-    var sortSpeed: Int = 50
-    var feedStepCount: Int = 70
-    var sortStepCount: Int = 20
-    var feedHomingOffset: Int = 5
-    var sortHomingOffset: Int = 0
+    // Basic speeds
+    var feedSpeed: Int = 90
+    var sortSpeed: Int = 94
     var fanSpeed: Int = 50
-    var ledBrightness: Int = 128
+    var ledBrightness: Int = 200
+
+    // Feed motor settings
+    var feedCycleSteps: Int = 60
+    var feedHomingOffset: Int = 5
+
+    // Sort motor settings
+    var slotStepInc: Int = 20
+    var sortHomingOffset: Int = 0
+    var slotCount: Int = 8
+
+    // Timing settings
+    var slotDropDelay: Int = 550  // ms
+    var notificationDelay: Int = 120  // ms
+    var motorStandby: Int = 0  // seconds
+
+    var initializeOnStartup: Bool = false
 }
 
 struct CameraConfig: Codable {
     var deviceId: String?
-    var resolutionWidth: Int = 1920
-    var resolutionHeight: Int = 1080
+    var resolutionWidth: Int = 640
+    var resolutionHeight: Int = 480
 }
 
-struct ProcessingConfig: Codable {
-    var circleRadius: Double = 100
-    var cropPadding: Double = 10
-    var rotationCount: Int = 8
+struct ImageProcessingConfig: Codable {
+    var enabled: Bool = false
+    var rotations: Int = 1
+    var detectionMode: DetectionMode = .automatic
+    var scanPrecision: Int = 4
+    var scanSensitivity: Double = 3.0
+    var cropPadding: Int = 10
+    var bgCliff: Int = 0
+    var processingMode: ProcessingMode = .color
+
+    // Manual/Hybrid circle detection
+    var circleX: Double = 320
+    var circleY: Double = 240
+    var circleRadius: Double = 150
+}
+
+struct RunConfig: Codable {
+    var speed: Int = 100
+    var confidenceFloor: Int = 30
+    var runMode: RunMode = .singleHighest
+    var packageMode: Bool = false
+    var autoSelectTrays: Bool = false
+    var sampleRotations: Int = 3
+    var processingMode: RunProcessingMode = .serial
+}
+
+enum RunProcessingMode: String, Codable, CaseIterable, Identifiable {
+    case serial = "Serial"
+    case parallel = "Parallel"
+
+    var id: String { rawValue }
+}
+
+struct TrainConfig: Codable {
+    var sortWhileTraining: Bool = false
+    var skipPrediction: Bool = false
+    var buttonMode: ButtonMode = .standard
+    var addImagesOnClick: Bool = false
 }
