@@ -52,15 +52,10 @@ struct ContentView: View {
         }
         .frame(minWidth: 900, minHeight: 600)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(connectionColor)
-                        .frame(width: 8, height: 8)
-                    Text(connectionText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+            ToolbarItem(placement: .status) {
+                Label(connectionText, systemImage: "circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(connectionColor)
             }
         }
         .alert("Error", isPresented: $appState.showError) {
