@@ -39,9 +39,8 @@ class MLManager: ObservableObject {
         trainingStatus = "Training model..."
         trainingProgress = 0.3
 
-        let parameters = MLImageClassifier.ModelParameters(
-            algorithm: .transferLearning(maxIterations: 25)
-        )
+        var parameters = MLImageClassifier.ModelParameters()
+        parameters.maxIterations = 25
 
         let classifier = try MLImageClassifier(trainingData: trainingData, parameters: parameters)
 
