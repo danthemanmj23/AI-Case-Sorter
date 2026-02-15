@@ -79,9 +79,9 @@ class CameraManager: NSObject, ObservableObject {
             videoOutput = output
             config.deviceId = captureDevice.uniqueID
 
-            sessionQueue.async {
+            sessionQueue.async { [weak self] in
                 session.startRunning()
-                Task { @MainActor in self.isCapturing = true }
+                Task { @MainActor [weak self] in self?.isCapturing = true }
             }
         } catch {
             print("Camera error: \(error)")
@@ -91,7 +91,7 @@ class CameraManager: NSObject, ObservableObject {
     func stopCapture() {
         sessionQueue.async { [weak self] in
             self?.captureSession?.stopRunning()
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 self?.isCapturing = false
                 self?.currentFrame = nil
             }
@@ -108,6 +108,6 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
         guard let cgImage = ciContext.createCGImage(ciImage, from: ciImage.extent) else { return }
-        Task { @MainActor in self.currentFrame = cgImage }
+        Task { @MainActor [weak self] in self?.currentFrame = cgImage }
     }
 }
