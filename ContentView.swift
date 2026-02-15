@@ -51,35 +51,10 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 900, minHeight: 600)
-        .toolbar {
-            ToolbarItem(placement: .status) {
-                Label(connectionText, systemImage: "circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(connectionColor)
-            }
-        }
         .alert("Error", isPresented: $appState.showError) {
             Button("OK") { appState.errorMessage = nil }
         } message: {
             Text(appState.errorMessage ?? "Unknown error")
-        }
-    }
-
-    private var connectionColor: Color {
-        switch appState.serial.connectionState {
-        case .connected: return .green
-        case .connecting: return .yellow
-        case .disconnected: return .gray
-        case .error: return .red
-        }
-    }
-
-    private var connectionText: String {
-        switch appState.serial.connectionState {
-        case .connected: return "Connected"
-        case .connecting: return "Connecting..."
-        case .disconnected: return "Disconnected"
-        case .error(let msg): return "Error: \(msg)"
         }
     }
 }
