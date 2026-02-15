@@ -53,16 +53,14 @@ struct ContentView: View {
         .frame(minWidth: 900, minHeight: 600)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                HStack {
+                HStack(spacing: 6) {
                     Circle()
                         .fill(connectionColor)
                         .frame(width: 8, height: 8)
                     Text(connectionText)
                         .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.quaternary, in: Capsule())
             }
         }
         .alert("Error", isPresented: $appState.showError) {
