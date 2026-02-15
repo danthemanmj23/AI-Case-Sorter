@@ -15,7 +15,7 @@ struct TrainView: View {
     @State private var showTraining = false
 
     var body: some View {
-        HSplitView {
+        HStack(spacing: 0) {
             // Camera Preview
             VStack {
                 if let frame = appState.camera.currentFrame {
@@ -36,106 +36,110 @@ struct TrainView: View {
                 }
             }
             .background(Color.black)
-            .frame(minWidth: 400)
+            .frame(minWidth: 300)
+
+            Divider()
 
             // Controls
-            VStack(spacing: 20) {
-                // Model Selection
-                GroupBox("Model") {
-                    VStack(alignment: .leading) {
-                        Picker("Select", selection: $selectedModel) {
-                            Text("Choose...").tag(nil as HeadstampModel?)
-                            ForEach(appState.models) { m in
-                                Text(m.name).tag(m as HeadstampModel?)
+            ScrollView {
+                VStack(spacing: 20) {
+                    // Model Selection
+                    GroupBox("Model") {
+                        VStack(alignment: .leading) {
+                            Picker("Select", selection: $selectedModel) {
+                                Text("Choose...").tag(nil as HeadstampModel?)
+                                ForEach(appState.models) { m in
+                                    Text(m.name).tag(m as HeadstampModel?)
+                                }
+                            }
+                            if let m = selectedModel {
+                                Text("\(m.headstamps.count) headstamps, \(m.totalImageCount) images")
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
                         }
-                        if let m = selectedModel {
-                            Text("\(m.headstamps.count) headstamps, \(m.totalImageCount) images")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
+                        .padding()
                     }
-                    .padding()
-                }
 
-                // Headstamp Selection
-                GroupBox("Classification") {
-                    VStack(alignment: .leading) {
-                        HStack {
-                            Picker("Headstamp", selection: $selectedHeadstamp) {
-                                Text("Select...").tag(nil as Headstamp?)
-                                if let m = selectedModel {
-                                    ForEach(m.headstamps) { hs in
-                                        Text("\(hs.name) (\(hs.imageCount))").tag(hs as Headstamp?)
+                    // Headstamp Selection
+                    GroupBox("Classification") {
+                        VStack(alignment: .leading) {
+                            HStack {
+                                Picker("Headstamp", selection: $selectedHeadstamp) {
+                                    Text("Select...").tag(nil as Headstamp?)
+                                    if let m = selectedModel {
+                                        ForEach(m.headstamps) { hs in
+                                            Text("\(hs.name) (\(hs.imageCount))").tag(hs as Headstamp?)
+                                        }
                                     }
                                 }
+                                Button(action: { showNewHeadstamp = true }) {
+                                    Image(systemName: "plus")
+                                }
+                                .disabled(selectedModel == nil)
                             }
-                            Button(action: { showNewHeadstamp = true }) {
-                                Image(systemName: "plus")
-                            }
-                            .disabled(selectedModel == nil)
                         }
+                        .padding()
                     }
-                    .padding()
-                }
 
-                // Capture Controls
-                GroupBox("Capture") {
-                    VStack(spacing: 16) {
-                        HStack(spacing: 20) {
-                            Button {
-                                Task { await appState.serial.feedNext() }
-                            } label: {
-                                VStack {
-                                    Image(systemName: "arrow.right.circle.fill").font(.title)
-                                    Text("Feed")
+                    // Capture Controls
+                    GroupBox("Capture") {
+                        VStack(spacing: 16) {
+                            HStack(spacing: 20) {
+                                Button {
+                                    Task { await appState.serial.feedNext() }
+                                } label: {
+                                    VStack {
+                                        Image(systemName: "arrow.right.circle.fill").font(.title)
+                                        Text("Feed")
+                                    }
                                 }
+                                .buttonStyle(.bordered)
+                                .disabled(!appState.serial.connectionState.isConnected)
+
+                                Button {
+                                    captureImage()
+                                } label: {
+                                    VStack {
+                                        Image(systemName: "camera.circle.fill").font(.title)
+                                        Text("Capture")
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(!canCapture)
                             }
-                            .buttonStyle(.bordered)
-                            .disabled(!appState.serial.connectionState.isConnected)
 
+                            Text("Session: \(capturedCount) captured")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        .padding()
+                    }
+
+                    // Training
+                    GroupBox("Training") {
+                        VStack {
                             Button {
-                                captureImage()
+                                showTraining = true
+                                trainModel()
                             } label: {
-                                VStack {
-                                    Image(systemName: "camera.circle.fill").font(.title)
-                                    Text("Capture")
-                                }
+                                Label("Train Model", systemImage: "brain")
+                                    .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.borderedProminent)
-                            .disabled(!canCapture)
-                        }
+                            .disabled(selectedModel == nil || (selectedModel?.totalImageCount ?? 0) < 10)
 
-                        Text("Session: \(capturedCount) captured")
-                            .font(.caption).foregroundStyle(.secondary)
+                            if let m = selectedModel, m.totalImageCount < 10 {
+                                Text("Need at least 10 images")
+                                    .font(.caption).foregroundStyle(.orange)
+                            }
+                        }
+                        .padding()
                     }
-                    .padding()
+
+                    Spacer()
                 }
-
-                // Training
-                GroupBox("Training") {
-                    VStack {
-                        Button {
-                            showTraining = true
-                            trainModel()
-                        } label: {
-                            Label("Train Model", systemImage: "brain")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(selectedModel == nil || (selectedModel?.totalImageCount ?? 0) < 10)
-
-                        if let m = selectedModel, m.totalImageCount < 10 {
-                            Text("Need at least 10 images")
-                                .font(.caption).foregroundStyle(.orange)
-                        }
-                    }
-                    .padding()
-                }
-
-                Spacer()
+                .padding()
             }
-            .frame(width: 300)
-            .padding()
+            .frame(width: 280)
         }
         .navigationTitle("Train")
         .sheet(isPresented: $showNewHeadstamp) {

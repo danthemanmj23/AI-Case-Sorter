@@ -12,47 +12,67 @@ struct ModelsView: View {
     @State private var newModelName = ""
 
     var body: some View {
-        HSplitView {
-            // Model List
-            VStack(alignment: .leading) {
-                HStack {
-                    Text("Models").font(.headline)
-                    Spacer()
-                    Button(action: { showNewModel = true }) {
-                        Image(systemName: "plus")
-                    }
+        Group {
+            if appState.models.isEmpty {
+                ContentUnavailableView {
+                    Label("No Models", systemImage: "cube.box")
+                } description: {
+                    Text("Create a model to start classifying headstamps")
+                } actions: {
+                    Button("Create Model") { showNewModel = true }
+                        .buttonStyle(.borderedProminent)
                 }
-                .padding()
-
-                List(appState.models, selection: $selectedModel) { model in
-                    HStack {
-                        Image(systemName: model.isTrained ? "brain.fill" : "brain")
-                            .foregroundStyle(model.isTrained ? .green : .secondary)
-                        VStack(alignment: .leading) {
-                            Text(model.name)
-                            Text("\(model.headstamps.count) headstamps, \(model.totalImageCount) images")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .tag(model)
-                    .contextMenu {
-                        Button("Delete", role: .destructive) {
-                            appState.deleteModel(model)
-                        }
-                    }
-                }
-            }
-            .frame(minWidth: 250)
-
-            // Model Detail
-            if let model = selectedModel {
-                ModelDetailView(model: binding(for: model))
             } else {
-                ContentUnavailableView("Select a Model", systemImage: "cube.box")
+                HSplitView {
+                    // Model List
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack {
+                            Text("Models").font(.headline)
+                            Spacer()
+                            Button(action: { showNewModel = true }) {
+                                Image(systemName: "plus")
+                            }
+                        }
+                        .padding()
+
+                        List(appState.models, selection: $selectedModel) { model in
+                            HStack {
+                                Image(systemName: model.isTrained ? "brain.fill" : "brain")
+                                    .foregroundStyle(model.isTrained ? .green : .secondary)
+                                VStack(alignment: .leading) {
+                                    Text(model.name)
+                                    Text("\(model.headstamps.count) headstamps, \(model.totalImageCount) images")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .tag(model)
+                            .contextMenu {
+                                Button("Delete", role: .destructive) {
+                                    appState.deleteModel(model)
+                                }
+                            }
+                        }
+                    }
+                    .frame(minWidth: 220, idealWidth: 250, maxWidth: 350)
+
+                    // Model Detail
+                    if let model = selectedModel {
+                        ModelDetailView(model: binding(for: model))
+                    } else {
+                        ContentUnavailableView("Select a Model", systemImage: "cube.box")
+                    }
+                }
             }
         }
         .navigationTitle("Models")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button(action: { showNewModel = true }) {
+                    Image(systemName: "plus")
+                }
+            }
+        }
         .sheet(isPresented: $showNewModel) {
             VStack(spacing: 20) {
                 Text("New Model").font(.headline)
