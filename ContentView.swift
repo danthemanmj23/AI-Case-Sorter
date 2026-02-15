@@ -36,6 +36,20 @@ struct ContentView: View {
             }
             .navigationTitle("AI Case Sorter")
             .listStyle(.sidebar)
+            .safeAreaInset(edge: .bottom) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(connectionColor)
+                        .frame(width: 8, height: 8)
+                    Text(connectionText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.bar)
+            }
         } detail: {
             switch selectedItem {
             case .configuration:
@@ -55,6 +69,24 @@ struct ContentView: View {
             Button("OK") { appState.errorMessage = nil }
         } message: {
             Text(appState.errorMessage ?? "Unknown error")
+        }
+    }
+
+    private var connectionColor: Color {
+        switch appState.serial.connectionState {
+        case .connected: return .green
+        case .connecting: return .yellow
+        case .disconnected: return .gray
+        case .error: return .red
+        }
+    }
+
+    private var connectionText: String {
+        switch appState.serial.connectionState {
+        case .connected: return "Connected"
+        case .connecting: return "Connecting..."
+        case .disconnected: return "Disconnected"
+        case .error: return "Error"
         }
     }
 }
