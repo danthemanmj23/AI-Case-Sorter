@@ -17,7 +17,6 @@ class StorageManager {
     }
 
     var modelsDirectory: URL { appSupportURL.appendingPathComponent("Models", isDirectory: true) }
-    private var cartridgesURL: URL { appSupportURL.appendingPathComponent("cartridges.json") }
     private var modelsURL: URL { appSupportURL.appendingPathComponent("models.json") }
     private var imageProcessingConfigURL: URL { appSupportURL.appendingPathComponent("imageProcessingConfig.json") }
 
@@ -25,16 +24,6 @@ class StorageManager {
         encoder.outputFormatting = .prettyPrinted
         try? fileManager.createDirectory(at: appSupportURL, withIntermediateDirectories: true)
         try? fileManager.createDirectory(at: modelsDirectory, withIntermediateDirectories: true)
-    }
-
-    func loadCartridges() -> [Cartridge] {
-        guard let data = try? Data(contentsOf: cartridgesURL) else { return [] }
-        return (try? decoder.decode([Cartridge].self, from: data)) ?? []
-    }
-
-    func saveCartridges(_ cartridges: [Cartridge]) {
-        guard let data = try? encoder.encode(cartridges) else { return }
-        try? data.write(to: cartridgesURL)
     }
 
     func loadModels() -> [HeadstampModel] {
@@ -126,5 +115,70 @@ class StorageManager {
             return 0
         }
         return contents.filter { $0.pathExtension.lowercased() == "png" }.count
+    }
+
+    func listImages(for headstamp: Headstamp, in model: HeadstampModel) -> [URL] {
+        let dir = getHeadstampDirectory(for: headstamp, in: model)
+        guard let contents = try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.creationDateKey]) else {
+            return []
+        }
+        return contents
+            .filter { $0.pathExtension.lowercased() == "png" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    // MARK: - Unclassified Images
+
+    func getUnclassifiedDirectory(for model: HeadstampModel) -> URL {
+        getImagesDirectory(for: model).appendingPathComponent("_unclassified", isDirectory: true)
+    }
+
+    func saveUnclassifiedImage(_ image: CGImage, prediction: String, confidence: Double, in model: HeadstampModel) -> URL? {
+        let dir = getUnclassifiedDirectory(for: model)
+        try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let confidencePercent = Int(confidence * 100)
+        let filename = "\(UUID().uuidString)__\(prediction)__\(confidencePercent).png"
+        let url = dir.appendingPathComponent(filename)
+
+        let nsImage = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+        guard let tiffData = nsImage.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiffData),
+              let pngData = bitmap.representation(using: .png, properties: [:]) else {
+            return nil
+        }
+
+        try? pngData.write(to: url)
+        return url
+    }
+
+    func listUnclassifiedImages(in model: HeadstampModel) -> [URL] {
+        let dir = getUnclassifiedDirectory(for: model)
+        guard let contents = try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
+            return []
+        }
+        return contents
+            .filter { $0.pathExtension.lowercased() == "png" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    func clearUnclassifiedImages(in model: HeadstampModel) {
+        let dir = getUnclassifiedDirectory(for: model)
+        guard let contents = try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
+        for file in contents {
+            try? fileManager.removeItem(at: file)
+        }
+    }
+
+    func moveImage(at url: URL, toHeadstamp destination: Headstamp, in model: HeadstampModel) -> Bool {
+        let destDir = getHeadstampDirectory(for: destination, in: model)
+        try? fileManager.createDirectory(at: destDir, withIntermediateDirectories: true)
+        let destURL = destDir.appendingPathComponent(url.lastPathComponent)
+        do {
+            try fileManager.moveItem(at: url, to: destURL)
+            return true
+        } catch {
+            return false
+        }
     }
 }
