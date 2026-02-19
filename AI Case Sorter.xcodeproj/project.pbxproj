@@ -19,6 +19,7 @@
 		E7B9FB922F418B9B0037F613 /* ModelsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB842F418B9B0037F613 /* ModelsView.swift */; };
 		E7B9FB932F418B9B0037F613 /* TrainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB882F418B9B0037F613 /* TrainView.swift */; };
 		E7B9FB942F418B9B0037F613 /* CameraManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB7F2F418B9B0037F613 /* CameraManager.swift */; };
+		E7B9FB962F41B51E0037F613 /* ImageProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB952F41B51E0037F613 /* ImageProcessor.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -35,6 +36,7 @@
 		E7B9FB862F418B9B0037F613 /* SerialManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SerialManager.swift; sourceTree = "<group>"; };
 		E7B9FB872F418B9B0037F613 /* StorageManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageManager.swift; sourceTree = "<group>"; };
 		E7B9FB882F418B9B0037F613 /* TrainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainView.swift; sourceTree = "<group>"; };
+		E7B9FB952F41B51E0037F613 /* ImageProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageProcessor.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -73,6 +75,7 @@
 				E7B9FB862F418B9B0037F613 /* SerialManager.swift */,
 				E7B9FB872F418B9B0037F613 /* StorageManager.swift */,
 				E7B9FB882F418B9B0037F613 /* TrainView.swift */,
+				E7B9FB952F41B51E0037F613 /* ImageProcessor.swift */,
 			);
 			sourceTree = "<group>";
 		};
@@ -163,6 +166,7 @@
 				E7B9FB8A2F418B9B0037F613 /* SerialManager.swift in Sources */,
 				E7B9FB8B2F418B9B0037F613 /* StorageManager.swift in Sources */,
 				E7B9FB8C2F418B9B0037F613 /* AppState.swift in Sources */,
+				E7B9FB962F41B51E0037F613 /* ImageProcessor.swift in Sources */,
 				E7B9FB8D2F418B9B0037F613 /* AICaseSorterApp.swift in Sources */,
 				E7B9FB8E2F418B9B0037F613 /* Models.swift in Sources */,
 				E7B9FB8F2F418B9B0037F613 /* ContentView.swift in Sources */,

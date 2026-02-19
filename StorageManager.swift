@@ -19,6 +19,7 @@ class StorageManager {
     var modelsDirectory: URL { appSupportURL.appendingPathComponent("Models", isDirectory: true) }
     private var cartridgesURL: URL { appSupportURL.appendingPathComponent("cartridges.json") }
     private var modelsURL: URL { appSupportURL.appendingPathComponent("models.json") }
+    private var imageProcessingConfigURL: URL { appSupportURL.appendingPathComponent("imageProcessingConfig.json") }
 
     init() {
         encoder.outputFormatting = .prettyPrinted
@@ -44,6 +45,35 @@ class StorageManager {
     func saveModels(_ models: [HeadstampModel]) {
         guard let data = try? encoder.encode(models) else { return }
         try? data.write(to: modelsURL)
+    }
+    
+    func loadImageProcessingConfig() -> ImageProcessingConfig {
+        print("Loading image processing config from: \(imageProcessingConfigURL.path)")
+        guard let data = try? Data(contentsOf: imageProcessingConfigURL) else {
+            print("No saved config found, using defaults")
+            return ImageProcessingConfig()
+        }
+        if let config = try? decoder.decode(ImageProcessingConfig.self, from: data) {
+            print("Loaded config: circleX=\(config.circleX), circleY=\(config.circleY), radius=\(config.circleRadius)")
+            return config
+        }
+        print("Failed to decode config")
+        return ImageProcessingConfig()
+    }
+    
+    func saveImageProcessingConfig(_ config: ImageProcessingConfig) {
+        print("Saving image processing config to: \(imageProcessingConfigURL.path)")
+        print("Values: circleX=\(config.circleX), circleY=\(config.circleY), radius=\(config.circleRadius)")
+        guard let data = try? encoder.encode(config) else {
+            print("Failed to encode config")
+            return
+        }
+        do {
+            try data.write(to: imageProcessingConfigURL)
+            print("Config saved successfully")
+        } catch {
+            print("Failed to save config: \(error)")
+        }
     }
 
     func getModelDirectory(for model: HeadstampModel) -> URL {

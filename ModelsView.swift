@@ -163,7 +163,6 @@ struct NewModelSheet: View {
     @State private var name = ""
     @State private var processingMode: ProcessingMode = .color
     @State private var primerMaskMode: PrimerMaskMode = .maskPrimer
-    @State private var primerMaskRadius = 130
     @State private var useDeepLearning = true
 
     var body: some View {
@@ -186,13 +185,6 @@ struct NewModelSheet: View {
                     }
                 }
 
-                if primerMaskMode == .maskPrimer {
-                    HStack {
-                        Text("Mask Size:")
-                        Stepper("\(primerMaskRadius)", value: $primerMaskRadius, in: 50...200)
-                    }
-                }
-
                 Toggle("Use Deep Learning", isOn: $useDeepLearning)
             }
             .frame(width: 280)
@@ -201,7 +193,6 @@ struct NewModelSheet: View {
             Button("Use Recommended Settings") {
                 processingMode = .color
                 primerMaskMode = .maskPrimer
-                primerMaskRadius = 130
                 useDeepLearning = true
             }
             .font(.caption)
@@ -225,7 +216,6 @@ struct NewModelSheet: View {
         var model = HeadstampModel(name: name)
         model.processingMode = processingMode
         model.primerMaskMode = primerMaskMode
-        model.primerMaskRadius = primerMaskRadius
         model.useDeepLearning = useDeepLearning
         appState.models.append(model)
         appState.saveData()
@@ -284,11 +274,6 @@ struct ModelDetailView: View {
                             ForEach(PrimerMaskMode.allCases) { mode in
                                 Text(mode.rawValue).tag(mode)
                             }
-                        }
-
-                        HStack {
-                            Text("Primer Mask Radius:")
-                            Stepper("\(model.primerMaskRadius)", value: $model.primerMaskRadius, in: 50...200)
                         }
 
                         Toggle("Deep Learning", isOn: $model.useDeepLearning)
@@ -599,7 +584,6 @@ struct ModelEnhancerView: View {
             newModel.blurSize = blurSize
             newModel.blurAmount = blurAmount
             newModel.primerMaskMode = model.primerMaskMode
-            newModel.primerMaskRadius = model.primerMaskRadius
             newModel.useDeepLearning = model.useDeepLearning
 
             // Copy headstamps
@@ -641,7 +625,6 @@ struct ModelEnhancerView: View {
                 createdModel.blurSize = newModel.blurSize
                 createdModel.blurAmount = newModel.blurAmount
                 createdModel.primerMaskMode = newModel.primerMaskMode
-                createdModel.primerMaskRadius = newModel.primerMaskRadius
                 createdModel.useDeepLearning = newModel.useDeepLearning
                 createdModel.headstamps = newModel.headstamps
                 appState.updateModel(createdModel)
@@ -902,7 +885,7 @@ struct PerfectModelWizard: View {
                     HStack {
                         Text("Detection Mode:")
                         Spacer()
-                        Text("Hybrid").foregroundStyle(.green)
+                        Text("Manual").foregroundStyle(.green)
                     }
                     HStack {
                         Text("Scan Precision:")
@@ -1175,7 +1158,7 @@ struct PerfectModelWizard: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Label("Base model with Color mode, Mask Primer", systemImage: "checkmark.circle")
-                Label("Fine tuning in Hybrid mode for accurate cropping", systemImage: "checkmark.circle")
+                Label("Fine tuning with calibrated position for accurate cropping", systemImage: "checkmark.circle")
                 Label("Training images for each headstamp type", systemImage: "checkmark.circle")
                 Label("Enhanced model with 8x rotations, balanced", systemImage: "checkmark.circle")
                 Label("Trained neural network classifier", systemImage: "checkmark.circle")
@@ -1200,7 +1183,6 @@ struct PerfectModelWizard: View {
         // Apply recommended settings
         model.processingMode = .color
         model.primerMaskMode = .maskPrimer
-        model.primerMaskRadius = 130
         model.useDeepLearning = true
 
         appState.models.append(model)

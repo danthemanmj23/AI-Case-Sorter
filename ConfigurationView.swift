@@ -5,7 +5,6 @@
 
 import SwiftUI
 import UniformTypeIdentifiers
-import Vision
 
 struct ConfigurationView: View {
     @EnvironmentObject var appState: AppState
@@ -307,6 +306,22 @@ struct ConfigurationView: View {
             .padding()
         }
         .navigationTitle("Configuration")
+        .onChange(of: selectedPortId) { _, newValue in
+            // Auto-connect when a port is selected
+            if !newValue.isEmpty,
+               let port = appState.serial.availablePorts.first(where: { $0.id == newValue }) {
+                Task {
+                    try? await appState.serial.connect(to: port)
+                }
+            }
+        }
+        .onChange(of: selectedCameraId) { _, newValue in
+            // Auto-start preview when a camera is selected
+            if !newValue.isEmpty,
+               let camera = appState.camera.availableCameras.first(where: { $0.id == newValue }) {
+                appState.camera.startCapture(with: camera)
+            }
+        }
         .sheet(isPresented: $showFineTuning) {
             FineTuningView()
                 .environmentObject(appState)
@@ -332,15 +347,22 @@ struct FineTuningView: View {
     @State private var bgCliff: Int = 0
     @State private var processingMode: ProcessingMode = .color
 
-    // Manual/Hybrid circle positioning
+    // Manual circle positioning
     @State private var circleX: Double = 320
     @State private var circleY: Double = 240
     @State private var circleRadius: Double = 150
     @State private var hasDetectedCircle: Bool = false
 
-    // Show manual X/Y/Radius sliders only in Manual/Hybrid modes
+    // Auto-detection settings
+    @State private var brightnessThreshold: Int = 0
+    @State private var expectedBrassRadius: Double = 175
+
+    // Primer mask settings
+    @State private var primerMaskRadius: Int = 35
+
+    // Show manual X/Y/Radius sliders only in Manual mode
     private var showManualControls: Bool {
-        detectionMode == .manual || detectionMode == .hybrid
+        detectionMode == .manual
     }
 
     // Apply circle crop in ALL modes when we have detected/set a circle
@@ -367,14 +389,17 @@ struct FineTuningView: View {
                                 Button("Capture") {
                                     if let frame = appState.camera.currentFrame {
                                         originalImage = frame
-                                        // Run automatic circle detection for Automatic/Hybrid modes
-                                        if detectionMode == .automatic || detectionMode == .hybrid {
+                                        // Only run automatic detection in Automatic mode
+                                        // Manual mode keeps the user's saved circle position
+                                        if detectionMode == .automatic {
                                             detectCircle(in: frame)
-                                        } else {
-                                            // Manual mode: just center on image
+                                        }
+                                        // For Manual mode without any prior circle, center on image
+                                        if detectionMode == .manual && !hasDetectedCircle && circleX == 320 && circleY == 240 {
                                             circleX = Double(frame.width) / 2
                                             circleY = Double(frame.height) / 2
                                         }
+                                        hasDetectedCircle = true
                                         processImage()
                                     }
                                 }
@@ -391,7 +416,7 @@ struct FineTuningView: View {
                                 .disabled(!appState.serial.connectionState.isConnected)
                             }
 
-                            if detectionMode == .automatic || detectionMode == .hybrid {
+                            if detectionMode == .automatic {
                                 Button("Re-detect Circle") {
                                     if let frame = originalImage {
                                         detectCircle(in: frame)
@@ -416,33 +441,57 @@ struct FineTuningView: View {
                             }
                         }
 
-                        // Manual/Hybrid circle controls
+                        // Manual circle controls
                         if showManualControls {
                             GroupBox("Circle Position") {
-                                VStack(alignment: .leading, spacing: 6) {
+                                VStack(alignment: .leading, spacing: 8) {
                                     Text("Click on the image to set center")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
 
-                                    HStack {
+                                    HStack(spacing: 4) {
                                         Text("X:").frame(width: 45, alignment: .leading)
+                                        Button(action: { circleX = max(0, circleX - 1) }) {
+                                            Image(systemName: "chevron.left")
+                                        }
+                                        .buttonStyle(.borderless)
                                         Slider(value: $circleX, in: 0...Double(originalImage?.width ?? 640))
-                                            .frame(width: 100)
-                                        Text("\(Int(circleX))").frame(width: 40).monospacedDigit()
+                                            .frame(width: 80)
+                                        Button(action: { circleX = min(Double(originalImage?.width ?? 640), circleX + 1) }) {
+                                            Image(systemName: "chevron.right")
+                                        }
+                                        .buttonStyle(.borderless)
+                                        Text("\(Int(circleX))").frame(width: 45).monospacedDigit()
                                     }
 
-                                    HStack {
+                                    HStack(spacing: 4) {
                                         Text("Y:").frame(width: 45, alignment: .leading)
+                                        Button(action: { circleY = max(0, circleY - 1) }) {
+                                            Image(systemName: "chevron.left")
+                                        }
+                                        .buttonStyle(.borderless)
                                         Slider(value: $circleY, in: 0...Double(originalImage?.height ?? 480))
-                                            .frame(width: 100)
-                                        Text("\(Int(circleY))").frame(width: 40).monospacedDigit()
+                                            .frame(width: 80)
+                                        Button(action: { circleY = min(Double(originalImage?.height ?? 480), circleY + 1) }) {
+                                            Image(systemName: "chevron.right")
+                                        }
+                                        .buttonStyle(.borderless)
+                                        Text("\(Int(circleY))").frame(width: 45).monospacedDigit()
                                     }
 
-                                    HStack {
+                                    HStack(spacing: 4) {
                                         Text("Radius:").frame(width: 45, alignment: .leading)
-                                        Slider(value: $circleRadius, in: 20...300)
-                                            .frame(width: 100)
-                                        Text("\(Int(circleRadius))").frame(width: 40).monospacedDigit()
+                                        Button(action: { circleRadius = max(20, circleRadius - 1) }) {
+                                            Image(systemName: "chevron.left")
+                                        }
+                                        .buttonStyle(.borderless)
+                                        Slider(value: $circleRadius, in: 20...500)
+                                            .frame(width: 80)
+                                        Button(action: { circleRadius = min(500, circleRadius + 1) }) {
+                                            Image(systemName: "chevron.right")
+                                        }
+                                        .buttonStyle(.borderless)
+                                        Text("\(Int(circleRadius))").frame(width: 45).monospacedDigit()
                                     }
 
                                     Button("Center") {
@@ -499,6 +548,54 @@ struct FineTuningView: View {
                         Picker("Processing Mode", selection: $processingMode) {
                             ForEach(ProcessingMode.allCases) { mode in
                                 Text(mode.rawValue).tag(mode)
+                            }
+                        }
+                        
+                        HStack {
+                            Text("Primer Mask %:")
+                            Slider(value: Binding(
+                                get: { Double(primerMaskRadius) },
+                                set: { primerMaskRadius = Int($0) }
+                            ), in: 10...60, step: 1)
+                            .frame(width: 80)
+                            Text("\(primerMaskRadius)").frame(width: 25)
+                        }
+                        
+                        Divider()
+                        
+                        // Auto-Detection Settings
+                        if detectionMode == .automatic {
+                            GroupBox("Auto-Detection Settings") {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        Text("Threshold:")
+                                        Slider(value: Binding(
+                                            get: { Double(brightnessThreshold) },
+                                            set: { brightnessThreshold = Int($0) }
+                                        ), in: 0...255, step: 1)
+                                        .frame(width: 80)
+                                        Text(brightnessThreshold == 0 ? "Auto" : "\(brightnessThreshold)")
+                                            .frame(width: 35)
+                                    }
+
+                                    Text(brightnessThreshold == 0
+                                         ? "Adaptive threshold (recommended)"
+                                         : "Fixed brightness threshold")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+
+                                    HStack(spacing: 4) {
+                                        Text("Brass R:").frame(width: 55, alignment: .leading)
+                                        Slider(value: $expectedBrassRadius, in: 50...400)
+                                            .frame(width: 80)
+                                        Text("\(Int(expectedBrassRadius))").frame(width: 35)
+                                    }
+
+                                    Text("Expected brass radius for cropping (0 = use detected size)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(6)
                             }
                         }
 
@@ -574,7 +671,7 @@ struct FineTuningView: View {
                                 }
                                 .contentShape(Rectangle())
                                 .onTapGesture { location in
-                                    // Allow manual adjustment in Manual/Hybrid modes
+                                    // Allow manual adjustment in Manual mode
                                     if showManualControls {
                                         // Convert tap location to image coordinates
                                         let tapX = (location.x - offsetX) / scale
@@ -651,6 +748,20 @@ struct FineTuningView: View {
         .onChange(of: circleX) { _, _ in processImage() }
         .onChange(of: circleY) { _, _ in processImage() }
         .onChange(of: circleRadius) { _, _ in processImage() }
+        .onChange(of: primerMaskRadius) { _, _ in processImage() }
+        .onChange(of: brightnessThreshold) { _, _ in
+            // Re-run detection when threshold changes
+            if detectionMode == .automatic, let frame = originalImage {
+                detectCircle(in: frame)
+                processImage()
+            }
+        }
+        .onChange(of: expectedBrassRadius) { _, _ in
+            if detectionMode == .automatic, let frame = originalImage {
+                detectCircle(in: frame)
+                processImage()
+            }
+        }
         .fileImporter(isPresented: $showImagePicker, allowedContentTypes: [.image]) { result in
             if case .success(let url) = result {
                 loadImage(from: url)
@@ -659,6 +770,7 @@ struct FineTuningView: View {
     }
 
     private func loadCurrentSettings() {
+        print("loadCurrentSettings called")
         detectionMode = appState.serial.imageProcessingConfig.detectionMode
         scanPrecision = appState.serial.imageProcessingConfig.scanPrecision
         scanSensitivity = appState.serial.imageProcessingConfig.scanSensitivity
@@ -668,6 +780,12 @@ struct FineTuningView: View {
         circleX = appState.serial.imageProcessingConfig.circleX
         circleY = appState.serial.imageProcessingConfig.circleY
         circleRadius = appState.serial.imageProcessingConfig.circleRadius
+        // Auto-detection settings
+        brightnessThreshold = appState.serial.imageProcessingConfig.brightnessThreshold
+        expectedBrassRadius = appState.serial.imageProcessingConfig.expectedBrassRadius
+        // Primer mask
+        primerMaskRadius = appState.serial.imageProcessingConfig.primerMaskRadius
+        print("Loaded values: circleX=\(circleX), circleY=\(circleY), radius=\(circleRadius)")
     }
 
     private func aspectFitSize(_ imageSize: CGSize, in containerSize: CGSize) -> CGSize {
@@ -684,13 +802,16 @@ struct FineTuningView: View {
         if let imageSource = CGImageSourceCreateWithURL(url as CFURL, nil),
            let cgImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) {
             originalImage = cgImage
-            // Run automatic circle detection for Automatic/Hybrid modes
-            if detectionMode == .automatic || detectionMode == .hybrid {
+            // Only run automatic detection in Automatic mode
+            if detectionMode == .automatic {
                 detectCircle(in: cgImage)
-            } else {
+            }
+            // For Manual mode without any prior circle, center on image
+            if detectionMode == .manual && !hasDetectedCircle && circleX == 320 && circleY == 240 {
                 circleX = Double(cgImage.width) / 2
                 circleY = Double(cgImage.height) / 2
             }
+            hasDetectedCircle = true
             processImage()
         }
     }
@@ -785,6 +906,9 @@ struct FineTuningView: View {
         if shouldApplyCircleCrop {
             outputImage = applyCircularMask(to: outputImage)
         }
+        
+        // Apply primer mask preview
+        outputImage = applyPrimerMaskPreview(to: outputImage)
 
         let context = CIContext()
         if let cgOutput = context.createCGImage(outputImage, from: outputImage.extent) {
@@ -828,233 +952,67 @@ struct FineTuningView: View {
 
         return blendFilter.outputImage ?? image
     }
+    
+    private func applyPrimerMaskPreview(to image: CIImage) -> CIImage {
+        let extent = image.extent
+        let centerX = extent.midX
+        let centerY = extent.midY
+        let imageRadius = min(extent.width, extent.height) / 2
+        
+        // Primer mask radius as percentage of image radius
+        let primerRadius = imageRadius * Double(primerMaskRadius) / 100.0
+        
+        // Create radial gradient for primer mask (black center, white outside)
+        guard let radialGradient = CIFilter(name: "CIRadialGradient") else { return image }
+        radialGradient.setValue(CIVector(x: centerX, y: centerY), forKey: "inputCenter")
+        radialGradient.setValue(primerRadius - 2, forKey: "inputRadius0")
+        radialGradient.setValue(primerRadius, forKey: "inputRadius1")
+        radialGradient.setValue(CIColor.black, forKey: "inputColor0")  // Center is black (masked)
+        radialGradient.setValue(CIColor.white, forKey: "inputColor1")  // Outside is white (visible)
+        
+        guard let gradientImage = radialGradient.outputImage?.cropped(to: extent) else { return image }
+        
+        let blackBackground = CIImage(color: .black).cropped(to: extent)
+        
+        guard let blend = CIFilter(name: "CIBlendWithMask") else { return image }
+        blend.setValue(image, forKey: kCIInputImageKey)
+        blend.setValue(blackBackground, forKey: kCIInputBackgroundImageKey)
+        blend.setValue(gradientImage, forKey: kCIInputMaskImageKey)
+        
+        return blend.outputImage ?? image
+    }
 
     private func detectCircle(in image: CGImage) {
-        let imageWidth = Double(image.width)
-        let imageHeight = Double(image.height)
+        let detectionConfig = ImageProcessor.DetectionConfig(
+            expectedBrassRadius: expectedBrassRadius,
+            brightnessThreshold: brightnessThreshold
+        )
 
-        // Try brightness-based detection first - brass is the brightest region
-        if let brightCircle = detectBrightCircle(in: image) {
-            circleX = brightCircle.centerX
-            circleY = brightCircle.centerY
-            circleRadius = brightCircle.radius
+        if let detected = appState.imageProcessor.detectBrassCircle(in: image, config: detectionConfig) {
+            circleX = detected.x
+            circleY = detected.y
+            circleRadius = detected.radius
             hasDetectedCircle = true
-            return
+        } else {
+            // Fallback to center with reasonable radius
+            circleX = Double(image.width) / 2
+            circleY = Double(image.height) / 2
+            circleRadius = min(Double(image.width), Double(image.height)) / 4
+            hasDetectedCircle = true
         }
-
-        // Fallback to center with reasonable radius
-        circleX = imageWidth / 2
-        circleY = imageHeight / 2
-        circleRadius = min(imageWidth, imageHeight) / 4
-        hasDetectedCircle = true
-    }
-
-    private func detectBrightCircle(in image: CGImage) -> (centerX: Double, centerY: Double, radius: Double)? {
-        let width = image.width
-        let height = image.height
-
-        guard let context = CGContext(
-            data: nil,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: width * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-
-        guard let data = context.data else { return nil }
-        let pixels = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
-
-        // Helper to get brightness at a point
-        func getBrightness(x: Int, y: Int) -> Double {
-            guard x >= 0 && x < width && y >= 0 && y < height else { return 0 }
-            let i = (y * width + x) * 4
-            return (Double(pixels[i]) + Double(pixels[i + 1]) + Double(pixels[i + 2])) / 3.0
-        }
-
-        // Sample the image at lower resolution for speed
-        let sampleStep = max(1, min(width, height) / 100)
-
-        // Find brightness threshold - calculate average and look for bright regions
-        var totalBrightness: Double = 0
-        var sampleCount = 0
-
-        for y in stride(from: 0, to: height, by: sampleStep) {
-            for x in stride(from: 0, to: width, by: sampleStep) {
-                let brightness = getBrightness(x: x, y: y)
-                totalBrightness += brightness
-                sampleCount += 1
-            }
-        }
-
-        let avgBrightness = totalBrightness / Double(sampleCount)
-        let brightnessThreshold = avgBrightness + 30
-
-        // Find centroid of bright pixels (this finds the center well)
-        var brightX: Double = 0
-        var brightY: Double = 0
-        var brightCount = 0
-
-        for y in stride(from: 0, to: height, by: sampleStep) {
-            for x in stride(from: 0, to: width, by: sampleStep) {
-                let brightness = getBrightness(x: x, y: y)
-                if brightness > brightnessThreshold {
-                    brightX += Double(x)
-                    brightY += Double(y)
-                    brightCount += 1
-                }
-            }
-        }
-
-        guard brightCount > 10 else { return nil }
-
-        let centerX = brightX / Double(brightCount)
-        let centerY = brightY / Double(brightCount)
-
-        // Now scan radially outward from center to find the actual edge
-        // Sample along multiple angles and find where brightness drops significantly
-        let numAngles = 36  // Every 10 degrees
-        let maxScanRadius = min(Double(width), Double(height)) / 2
-        var edgeRadii: [Double] = []
-
-        // Calculate the brightness at center for reference
-        let centerBrightness = getBrightness(x: Int(centerX), y: Int(centerY))
-        // Edge threshold: where brightness drops to this fraction of center brightness
-        // or drops below a certain absolute threshold
-        let edgeThreshold = max(centerBrightness * 0.4, avgBrightness * 0.8)
-
-        for angleIndex in 0..<numAngles {
-            let angle = Double(angleIndex) * (2.0 * .pi / Double(numAngles))
-            let dx = cos(angle)
-            let dy = sin(angle)
-
-            var foundEdge = false
-            var prevBrightness = centerBrightness
-
-            // Scan outward from center
-            for r in stride(from: 10.0, to: maxScanRadius, by: 2.0) {
-                let sampleX = Int(centerX + dx * r)
-                let sampleY = Int(centerY + dy * r)
-                let brightness = getBrightness(x: sampleX, y: sampleY)
-
-                // Detect edge: significant brightness drop or below threshold
-                let brightnessDrop = prevBrightness - brightness
-                if brightness < edgeThreshold || brightnessDrop > 40 {
-                    edgeRadii.append(r)
-                    foundEdge = true
-                    break
-                }
-                prevBrightness = brightness
-            }
-
-            // If no edge found in this direction, skip it
-            if !foundEdge {
-                // Use a fallback large radius that will be filtered out
-            }
-        }
-
-        guard edgeRadii.count >= numAngles / 2 else { return nil }  // Need at least half the rays to find edges
-
-        // Use median radius to be robust against outliers
-        edgeRadii.sort()
-        let medianRadius = edgeRadii[edgeRadii.count / 2]
-
-        // Filter out outliers (radii too far from median) and recalculate average
-        let tolerance = medianRadius * 0.3
-        let filteredRadii = edgeRadii.filter { abs($0 - medianRadius) < tolerance }
-
-        guard !filteredRadii.isEmpty else { return nil }
-
-        let radius = filteredRadii.reduce(0, +) / Double(filteredRadii.count)
-
-        // Sanity check
-        let minRadius = min(Double(width), Double(height)) * 0.05
-        let maxRadius = min(Double(width), Double(height)) * 0.45
-
-        guard radius > minRadius && radius < maxRadius else { return nil }
-
-        return (centerX, centerY, radius)
-    }
-
-    private func analyzeContour(_ contour: VNContour, imageWidth: Double, imageHeight: Double) -> (centerX: Double, centerY: Double, radius: Double, circularity: Double)? {
-        let points = contour.normalizedPoints
-        guard points.count >= 8 else { return nil }
-
-        // Convert normalized points to image coordinates and calculate bounding box
-        var minX = Double.infinity, maxX = -Double.infinity
-        var minY = Double.infinity, maxY = -Double.infinity
-        var sumX: Double = 0, sumY: Double = 0
-
-        for point in points {
-            let x = Double(point.x) * imageWidth
-            let y = Double(point.y) * imageHeight
-            minX = min(minX, x)
-            maxX = max(maxX, x)
-            minY = min(minY, y)
-            maxY = max(maxY, y)
-            sumX += x
-            sumY += y
-        }
-
-        let centerX = sumX / Double(points.count)
-        let centerY = sumY / Double(points.count)
-        let width = maxX - minX
-        let height = maxY - minY
-
-        // Skip very small or very large contours
-        let minSize = min(imageWidth, imageHeight) * 0.05
-        let maxSize = min(imageWidth, imageHeight) * 0.95
-        guard width > minSize && height > minSize && width < maxSize && height < maxSize else {
-            return nil
-        }
-
-        // Calculate average radius and circularity
-        var radiusSum: Double = 0
-        var radiusVariance: Double = 0
-
-        for point in points {
-            let x = Double(point.x) * imageWidth
-            let y = Double(point.y) * imageHeight
-            let dist = sqrt(pow(x - centerX, 2) + pow(y - centerY, 2))
-            radiusSum += dist
-        }
-
-        let avgRadius = radiusSum / Double(points.count)
-
-        // Calculate variance to determine circularity
-        for point in points {
-            let x = Double(point.x) * imageWidth
-            let y = Double(point.y) * imageHeight
-            let dist = sqrt(pow(x - centerX, 2) + pow(y - centerY, 2))
-            radiusVariance += pow(dist - avgRadius, 2)
-        }
-        radiusVariance /= Double(points.count)
-
-        // Circularity: lower variance = more circular
-        // Also check aspect ratio
-        let aspectRatio = min(width, height) / max(width, height)
-        let normalizedVariance = sqrt(radiusVariance) / avgRadius
-        let circularity = aspectRatio * (1.0 - min(normalizedVariance, 1.0))
-
-        // Vision uses bottom-left origin, convert Y to top-left origin for our coordinate system
-        let adjustedCenterY = imageHeight - centerY
-
-        return (centerX, adjustedCenterY, avgRadius, circularity)
     }
 
     private func applyRecommendedSettings() {
-        detectionMode = .hybrid
+        detectionMode = .manual
         scanPrecision = 1
         scanSensitivity = 1.0
         cropPadding = 1
         bgCliff = 0
         processingMode = .color
     }
-
+    
     private func applySettings() {
+        print("applySettings called - saving config")
         appState.serial.imageProcessingConfig.detectionMode = detectionMode
         appState.serial.imageProcessingConfig.scanPrecision = scanPrecision
         appState.serial.imageProcessingConfig.scanSensitivity = scanSensitivity
@@ -1064,5 +1022,13 @@ struct FineTuningView: View {
         appState.serial.imageProcessingConfig.circleX = circleX
         appState.serial.imageProcessingConfig.circleY = circleY
         appState.serial.imageProcessingConfig.circleRadius = circleRadius
+        // Auto-detection settings
+        appState.serial.imageProcessingConfig.brightnessThreshold = brightnessThreshold
+        appState.serial.imageProcessingConfig.expectedBrassRadius = expectedBrassRadius
+        // Primer mask
+        appState.serial.imageProcessingConfig.primerMaskRadius = primerMaskRadius
+        print("Config values set: circleX=\(circleX), circleY=\(circleY), radius=\(circleRadius)")
+        // Persist to disk
+        appState.saveImageProcessingConfig()
     }
 }

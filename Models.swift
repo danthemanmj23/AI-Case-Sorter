@@ -48,7 +48,7 @@ struct HeadstampModel: Identifiable, Codable, Hashable {
         self.cartridgeId = cartridgeId
         self.processingMode = .color
         self.primerMaskMode = .normal
-        self.primerMaskRadius = 130
+        self.primerMaskRadius = 35  // Percentage of brass radius (primer is ~30-40%)
         self.useDeepLearning = true
         self.headstamps = []
         self.createdDate = Date()
@@ -108,7 +108,6 @@ enum PrimerMaskMode: String, Codable, CaseIterable, Identifiable {
 enum DetectionMode: String, Codable, CaseIterable, Identifiable {
     case automatic = "Automatic"
     case manual = "Manual"
-    case hybrid = "Hybrid"
 
     var id: String { rawValue }
 }
@@ -118,16 +117,6 @@ enum RunMode: String, Codable, CaseIterable, Identifiable {
     case multiHighest = "Multi-Image Highest Confidence"
     case highestAverage = "Highest Average Confidence"
     case popularHighestAverage = "Popular Highest Average"
-
-    var id: String { rawValue }
-}
-
-enum ButtonMode: String, Codable, CaseIterable, Identifiable {
-    case standard = "Standard"
-    case addFeed = "Add → Feed"
-    case feedAddFeedSaveAddFeed = "Feed, Add, Feed, Save, Add, Feed"
-    case saveAdd = "Save, Add"
-    case saveAddFeed = "Save, Add, Feed"
 
     var id: String { rawValue }
 }
@@ -171,6 +160,7 @@ struct HardwareConfig: Codable {
     // Feed motor settings
     var feedCycleSteps: Int = 60
     var feedHomingOffset: Int = 5
+    var feedSettleDelay: Int = 500  // ms to wait after feed before capture
 
     // Sort motor settings
     var slotStepInc: Int = 20
@@ -201,10 +191,17 @@ struct ImageProcessingConfig: Codable {
     var bgCliff: Int = 0
     var processingMode: ProcessingMode = .color
 
-    // Manual/Hybrid circle detection
+    // Manual circle detection
     var circleX: Double = 320
     var circleY: Double = 240
     var circleRadius: Double = 150
+
+    // Auto-detection settings
+    var brightnessThreshold: Int = 0  // 0 = adaptive (Otsu's method), >0 = fixed threshold
+    var expectedBrassRadius: Double = 175
+
+    // Primer mask settings (size as percentage of brass radius)
+    var primerMaskRadius: Int = 35
 }
 
 struct RunConfig: Codable {
@@ -227,6 +224,4 @@ enum RunProcessingMode: String, Codable, CaseIterable, Identifiable {
 struct TrainConfig: Codable {
     var sortWhileTraining: Bool = false
     var skipPrediction: Bool = false
-    var buttonMode: ButtonMode = .standard
-    var addImagesOnClick: Bool = false
 }

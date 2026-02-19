@@ -12,6 +12,7 @@ class AppState: ObservableObject {
     @Published var camera = CameraManager()
     @Published var ml = MLManager()
     @Published var storage = StorageManager()
+    let imageProcessor = ImageProcessor()
 
     @Published var cartridges: [Cartridge] = []
     @Published var models: [HeadstampModel] = []
@@ -45,11 +46,16 @@ class AppState: ObservableObject {
     func loadData() {
         cartridges = storage.loadCartridges()
         models = storage.loadModels()
+        serial.imageProcessingConfig = storage.loadImageProcessingConfig()
     }
 
     func saveData() {
         storage.saveCartridges(cartridges)
         storage.saveModels(models)
+    }
+    
+    func saveImageProcessingConfig() {
+        storage.saveImageProcessingConfig(serial.imageProcessingConfig)
     }
 
     func createCartridge(name: String) {

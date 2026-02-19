@@ -248,8 +248,43 @@ struct RunView: View {
     private func sortOne() async {
         guard let frame = appState.camera.currentFrame else { return }
 
+        // Detect brass position
+        var circleX = appState.serial.imageProcessingConfig.circleX
+        var circleY = appState.serial.imageProcessingConfig.circleY
+        var circleRadius = appState.serial.imageProcessingConfig.circleRadius
+
+        if appState.serial.imageProcessingConfig.detectionMode == .automatic {
+            let detectionConfig = ImageProcessor.DetectionConfig.from(
+                imageConfig: appState.serial.imageProcessingConfig
+            )
+            if let detected = appState.imageProcessor.detectBrassCircle(in: frame, config: detectionConfig) {
+                circleX = detected.x
+                circleY = detected.y
+                circleRadius = detected.radius
+            }
+        }
+
+        // Build processing config matching how training images were processed
+        var processingConfig = ImageProcessor.ProcessingConfig()
+        processingConfig.circleX = circleX
+        processingConfig.circleY = circleY
+        processingConfig.circleRadius = circleRadius
+        processingConfig.cropPadding = appState.serial.imageProcessingConfig.cropPadding
+        processingConfig.processingMode = appState.serial.imageProcessingConfig.processingMode
+        processingConfig.primerMaskRadius = appState.serial.imageProcessingConfig.primerMaskRadius
+
+        if let model = selectedModel {
+            processingConfig.blurSize = model.blurSize
+            processingConfig.blurAmount = model.blurAmount
+            processingConfig.threshold = model.threshold
+            processingConfig.primerMaskMode = model.primerMaskMode
+        }
+
+        // Process image the same way as training
+        let imageForPrediction = appState.imageProcessor.process(image: frame, config: processingConfig) ?? frame
+
         do {
-            let result = try await appState.ml.predict(image: frame)
+            let result = try await appState.ml.predict(image: imageForPrediction)
             lastPrediction = (result.classification, result.confidence)
 
             let confidenceThreshold = Double(runConfig.confidenceFloor) / 100.0
