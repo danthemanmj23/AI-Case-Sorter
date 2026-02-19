@@ -15,9 +15,27 @@ class SerialManager: ObservableObject {
     @Published var boardVersion: BoardVersion = .unknown
     @Published var config = HardwareConfig()
     @Published var imageProcessingConfig = ImageProcessingConfig()
+    @Published var waitingForBrass = false
 
     private var fileDescriptor: Int32 = -1
     private var readSource: DispatchSourceRead?
+    private var responseBuffer = ""
+    private var responseContinuation: CheckedContinuation<Void, any Error>?
+    private var responseToken: UUID?
+
+    enum SerialError: LocalizedError {
+        case timeout
+        case deviceError(String)
+        case notConnected
+
+        var errorDescription: String? {
+            switch self {
+            case .timeout: return "Serial command timed out"
+            case .deviceError(let msg): return "Device error: \(msg)"
+            case .notConnected: return "Not connected to device"
+            }
+        }
+    }
 
     struct SerialPort: Identifiable, Hashable {
         let id: String
@@ -98,6 +116,10 @@ class SerialManager: ObservableObject {
     }
 
     func disconnect() {
+        responseContinuation?.resume(throwing: CancellationError())
+        responseContinuation = nil
+        waitingForBrass = false
+        responseBuffer = ""
         readSource?.cancel()
         readSource = nil
         if fileDescriptor != -1 {
@@ -112,6 +134,47 @@ class SerialManager: ObservableObject {
         let data = (command + "\n").data(using: .utf8)!
         data.withUnsafeBytes { _ = write(fileDescriptor, $0.baseAddress!, $0.count) }
         try? await Task.sleep(for: .milliseconds(50))
+    }
+
+    /// Sends a command and waits for the Arduino to respond with `done` or `error:`.
+    func sendAndWaitForDone(_ command: String, timeout: TimeInterval = 30) async throws {
+        guard connectionState.isConnected, fileDescriptor != -1 else {
+            throw SerialError.notConnected
+        }
+
+        // Cancel any leftover continuation
+        responseContinuation?.resume(throwing: CancellationError())
+        responseContinuation = nil
+        waitingForBrass = false
+
+        let token = UUID()
+        responseToken = token
+
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            self.responseContinuation = continuation
+
+            // Send the command
+            let data = (command + "\n").data(using: .utf8)!
+            data.withUnsafeBytes { _ = write(self.fileDescriptor, $0.baseAddress!, $0.count) }
+
+            // Set up timeout
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(timeout))
+                if self.responseToken == token, self.responseContinuation != nil {
+                    let c = self.responseContinuation
+                    self.responseContinuation = nil
+                    self.responseToken = nil
+                    self.waitingForBrass = false
+                    c?.resume(throwing: SerialError.timeout)
+                }
+            }
+        }
+    }
+
+    /// Combined sort-to-slot and feed-next using the firmware `xf:N` command.
+    /// Waits for the Arduino `done` response before returning.
+    func feedAndSort(slot: Int) async throws {
+        try await sendAndWaitForDone("xf:\(slot)")
     }
 
     func homeAll() async {
@@ -177,12 +240,12 @@ class SerialManager: ObservableObject {
 
     func setFeedHomingOffset(_ offset: Int) async {
         config.feedHomingOffset = offset
-        await sendRaw("feedhomeoffset:\(offset)")
+        await sendRaw("feedhomingoffset:\(offset)")
     }
 
     func setSortHomingOffset(_ offset: Int) async {
         config.sortHomingOffset = offset
-        await sendRaw("sorthomeoffset:\(offset)")
+        await sendRaw("sorthomingoffset:\(offset)")
     }
 
     func setSlotDropDelay(_ delay: Int) async {
@@ -192,7 +255,7 @@ class SerialManager: ObservableObject {
 
     func setNotificationDelay(_ delay: Int) async {
         config.notificationDelay = delay
-        await sendRaw("notifydelay:\(delay)")
+        await sendRaw("notificationdelay:\(delay)")
     }
 
     func setMotorStandby(_ seconds: Int) async {
@@ -224,7 +287,41 @@ class SerialManager: ObservableObject {
     }
 
     private func parseResponse(_ response: String) {
-        if response.contains("1.7") { boardVersion = .v1_7 }
-        else if response.contains("1.6") { boardVersion = .v1_6 }
+        responseBuffer += response
+
+        if responseBuffer.count > 10_240 {
+            responseBuffer = ""
+            return
+        }
+
+        // Split on newlines and process complete lines
+        while let newlineRange = responseBuffer.range(of: "\n") {
+            let line = String(responseBuffer[responseBuffer.startIndex..<newlineRange.lowerBound])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            responseBuffer = String(responseBuffer[newlineRange.upperBound...])
+
+            guard !line.isEmpty else { continue }
+
+            // Check for version info
+            if line.contains("1.7") { boardVersion = .v1_7 }
+            else if line.contains("1.6") { boardVersion = .v1_6 }
+
+            // Check for waiting-for-brass status
+            if line.lowercased().contains("waiting for brass") {
+                waitingForBrass = true
+            }
+
+            // Resume continuation on terminal responses
+            if line.lowercased() == "done" {
+                waitingForBrass = false
+                responseContinuation?.resume()
+                responseContinuation = nil
+            } else if line.lowercased().hasPrefix("error:") {
+                waitingForBrass = false
+                let msg = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)
+                responseContinuation?.resume(throwing: SerialError.deviceError(msg))
+                responseContinuation = nil
+            }
+        }
     }
 }

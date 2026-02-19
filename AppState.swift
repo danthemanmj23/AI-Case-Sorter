@@ -14,7 +14,6 @@ class AppState: ObservableObject {
     @Published var storage = StorageManager()
     let imageProcessor = ImageProcessor()
 
-    @Published var cartridges: [Cartridge] = []
     @Published var models: [HeadstampModel] = []
     @Published var selectedModel: HeadstampModel?
 
@@ -44,13 +43,11 @@ class AppState: ObservableObject {
     }
 
     func loadData() {
-        cartridges = storage.loadCartridges()
         models = storage.loadModels()
         serial.imageProcessingConfig = storage.loadImageProcessingConfig()
     }
 
     func saveData() {
-        storage.saveCartridges(cartridges)
         storage.saveModels(models)
     }
     
@@ -58,14 +55,8 @@ class AppState: ObservableObject {
         storage.saveImageProcessingConfig(serial.imageProcessingConfig)
     }
 
-    func createCartridge(name: String) {
-        let cartridge = Cartridge(name: name)
-        cartridges.append(cartridge)
-        saveData()
-    }
-
-    func createModel(name: String, cartridgeId: UUID? = nil) {
-        let model = HeadstampModel(name: name, cartridgeId: cartridgeId)
+    func createModel(name: String) {
+        let model = HeadstampModel(name: name)
         models.append(model)
         saveData()
     }
@@ -73,6 +64,9 @@ class AppState: ObservableObject {
     func updateModel(_ model: HeadstampModel) {
         if let index = models.firstIndex(where: { $0.id == model.id }) {
             models[index] = model
+            if selectedModel?.id == model.id {
+                selectedModel = model
+            }
             saveData()
         }
     }

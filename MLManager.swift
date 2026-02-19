@@ -31,25 +31,24 @@ class MLManager: ObservableObject {
 
         defer { isTraining = false }
 
-        trainingStatus = "Loading images..."
         trainingProgress = 0.1
+        trainingStatus = "Training model (this may take a while)..."
 
-        let trainingData = MLImageClassifier.DataSource.labeledDirectories(at: dataSourceURL)
+        // Run all heavy work off the main thread
+        let modelURL = try await Task.detached { () -> URL in
+            let trainingData = MLImageClassifier.DataSource.labeledDirectories(at: dataSourceURL)
 
-        trainingStatus = "Training model..."
-        trainingProgress = 0.3
+            var parameters = MLImageClassifier.ModelParameters()
+            parameters.maxIterations = 25
 
-        var parameters = MLImageClassifier.ModelParameters()
-        parameters.maxIterations = 25
+            let classifier = try MLImageClassifier(trainingData: trainingData, parameters: parameters)
 
-        let classifier = try MLImageClassifier(trainingData: trainingData, parameters: parameters)
+            let url = outputDirectory.appendingPathComponent("\(modelName).mlmodel")
+            let metadata = MLModelMetadata(author: "AICaseSorter", shortDescription: "Headstamp classifier", version: "1.0")
+            try classifier.write(to: url, metadata: metadata)
 
-        trainingProgress = 0.8
-        trainingStatus = "Saving..."
-
-        let modelURL = outputDirectory.appendingPathComponent("\(modelName).mlmodel")
-        let metadata = MLModelMetadata(author: "AICaseSorter", shortDescription: "Headstamp classifier", version: "1.0")
-        try classifier.write(to: modelURL, metadata: metadata)
+            return url
+        }.value
 
         trainingProgress = 1.0
         trainingStatus = "Complete!"

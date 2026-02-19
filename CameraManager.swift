@@ -98,9 +98,6 @@ class CameraManager: NSObject, ObservableObject {
         }
     }
 
-    func captureImage() -> CGImage? {
-        return currentFrame
-    }
 }
 
 extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {

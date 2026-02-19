@@ -5,28 +5,11 @@
 
 import Foundation
 
-// MARK: - Cartridge
-
-struct Cartridge: Identifiable, Codable, Hashable {
-    let id: UUID
-    var name: String
-    var modelIds: [UUID]
-    var createdDate: Date
-
-    init(id: UUID = UUID(), name: String) {
-        self.id = id
-        self.name = name
-        self.modelIds = []
-        self.createdDate = Date()
-    }
-}
-
 // MARK: - HeadstampModel
 
 struct HeadstampModel: Identifiable, Codable, Hashable {
     let id: UUID
     var name: String
-    var cartridgeId: UUID?
     var processingMode: ProcessingMode
     var primerMaskMode: PrimerMaskMode
     var primerMaskRadius: Int
@@ -35,6 +18,7 @@ struct HeadstampModel: Identifiable, Codable, Hashable {
     var trainedModelPath: String?
     var lastTrainedDate: Date?
     var trainingAccuracy: Double?
+    var imageCountAtLastTraining: Int?
     var createdDate: Date
 
     // Processing settings
@@ -42,10 +26,19 @@ struct HeadstampModel: Identifiable, Codable, Hashable {
     var blurAmount: Int
     var threshold: Int
 
-    init(id: UUID = UUID(), name: String, cartridgeId: UUID? = nil) {
+    // Hashable/Equatable by id only — prevents picker tag mismatches
+    // when model fields change (e.g., after training)
+    static func == (lhs: HeadstampModel, rhs: HeadstampModel) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
+
+    init(id: UUID = UUID(), name: String) {
         self.id = id
         self.name = name
-        self.cartridgeId = cartridgeId
         self.processingMode = .color
         self.primerMaskMode = .normal
         self.primerMaskRadius = 35  // Percentage of brass radius (primer is ~30-40%)
@@ -59,8 +52,15 @@ struct HeadstampModel: Identifiable, Codable, Hashable {
 
     var isTrained: Bool { trainedModelPath != nil }
     var totalImageCount: Int { headstamps.reduce(0) { $0 + $1.imageCount } }
+    var untrainedImageCount: Int {
+        guard let lastCount = imageCountAtLastTraining else { return 0 }
+        return max(0, totalImageCount - lastCount)
+    }
+    var hasUntrainedImages: Bool { untrainedImageCount > 0 }
 
     mutating func addHeadstamp(_ headstamp: Headstamp) {
+        // Prevent duplicates (case-insensitive)
+        guard !headstamps.contains(where: { $0.name.lowercased() == headstamp.name.lowercased() }) else { return }
         headstamps.append(headstamp)
     }
 }
@@ -73,6 +73,14 @@ struct Headstamp: Identifiable, Codable, Hashable {
     var modelId: UUID
     var imageCount: Int
     var slotAssignment: Int?
+
+    static func == (lhs: Headstamp, rhs: Headstamp) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
 
     init(id: UUID = UUID(), name: String, modelId: UUID) {
         self.id = id
@@ -112,21 +120,10 @@ enum DetectionMode: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-enum RunMode: String, Codable, CaseIterable, Identifiable {
-    case singleHighest = "Single Image Highest Confidence"
-    case multiHighest = "Multi-Image Highest Confidence"
-    case highestAverage = "Highest Average Confidence"
-    case popularHighestAverage = "Popular Highest Average"
-
-    var id: String { rawValue }
-}
-
 enum BoardVersion: String, Codable {
     case v1_6 = "v1.6"
     case v1_7 = "v1.7"
     case unknown = "Unknown"
-
-    var supportsStallGuard: Bool { self == .v1_7 }
 }
 
 enum ConnectionState: Equatable {
@@ -141,11 +138,10 @@ enum ConnectionState: Equatable {
     }
 }
 
-enum PredictionMode: String, Codable, CaseIterable, Identifiable {
-    case singleImage = "Single Image"
-    case multiImage = "Multi-Image"
-
-    var id: String { rawValue }
+struct RunConfig: Codable {
+    var speed: Int = 100
+    var confidenceFloor: Int = 30
+    var processingMode: RunProcessingMode = .serial
 }
 
 // MARK: - Configurations
@@ -185,8 +181,6 @@ struct ImageProcessingConfig: Codable {
     var enabled: Bool = false
     var rotations: Int = 1
     var detectionMode: DetectionMode = .automatic
-    var scanPrecision: Int = 4
-    var scanSensitivity: Double = 3.0
     var cropPadding: Int = 10
     var bgCliff: Int = 0
     var processingMode: ProcessingMode = .color
@@ -202,16 +196,6 @@ struct ImageProcessingConfig: Codable {
 
     // Primer mask settings (size as percentage of brass radius)
     var primerMaskRadius: Int = 35
-}
-
-struct RunConfig: Codable {
-    var speed: Int = 100
-    var confidenceFloor: Int = 30
-    var runMode: RunMode = .singleHighest
-    var packageMode: Bool = false
-    var autoSelectTrays: Bool = false
-    var sampleRotations: Int = 3
-    var processingMode: RunProcessingMode = .serial
 }
 
 enum RunProcessingMode: String, Codable, CaseIterable, Identifiable {

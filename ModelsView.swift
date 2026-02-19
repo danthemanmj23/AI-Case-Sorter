@@ -4,14 +4,11 @@
 //
 
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct ModelsView: View {
     @EnvironmentObject var appState: AppState
     @State private var selectedModel: HeadstampModel?
     @State private var showNewModel = false
-    @State private var showImportPicker = false
-    @State private var showExportPicker = false
     @State private var showWizard = false
 
     var body: some View {
@@ -25,10 +22,7 @@ struct ModelsView: View {
                     VStack(spacing: 12) {
                         Button("Perfect Model Wizard") { showWizard = true }
                             .buttonStyle(.borderedProminent)
-                        HStack(spacing: 12) {
-                            Button("Create Model") { showNewModel = true }
-                            Button("Import Model") { showImportPicker = true }
-                        }
+                        Button("Create Model") { showNewModel = true }
                     }
                 }
             } else {
@@ -42,11 +36,6 @@ struct ModelsView: View {
                                 Button("Perfect Model Wizard...") { showWizard = true }
                                 Divider()
                                 Button("New Model") { showNewModel = true }
-                                Divider()
-                                Button("Import Model...") { showImportPicker = true }
-                                if selectedModel != nil {
-                                    Button("Export Model...") { showExportPicker = true }
-                                }
                             } label: {
                                 Image(systemName: "ellipsis.circle")
                             }
@@ -60,27 +49,30 @@ struct ModelsView: View {
                             HStack {
                                 Image(systemName: model.isTrained ? "brain.fill" : "brain")
                                     .foregroundStyle(model.isTrained ? .green : .secondary)
+                                    .frame(width: 20)
                                 VStack(alignment: .leading) {
                                     Text(model.name)
-                                    Text("\(model.headstamps.count) headstamps, \(model.totalImageCount) images")
+                                    Text("\(model.headstamps.count) headstamps · \(model.totalImageCount) images")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
+                                Spacer()
+                                if model.isTrained {
+                                    Image(systemName: "checkmark.seal.fill")
+                                        .foregroundStyle(.green)
+                                        .font(.caption)
+                                }
                             }
+                            .padding(.vertical, 2)
                             .tag(model)
                             .contextMenu {
-                                Button("Export...") {
-                                    selectedModel = model
-                                    showExportPicker = true
-                                }
-                                Divider()
                                 Button("Delete", role: .destructive) {
                                     appState.deleteModel(model)
                                 }
                             }
                         }
                     }
-                    .frame(minWidth: 220, idealWidth: 250, maxWidth: 350)
+                    .frame(minWidth: 240, idealWidth: 260, maxWidth: 350)
 
                     Divider()
 
@@ -88,8 +80,10 @@ struct ModelsView: View {
                     if let model = selectedModel {
                         ModelDetailView(model: binding(for: model))
                             .environmentObject(appState)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         ContentUnavailableView("Select a Model", systemImage: "cube.box")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
             }
@@ -101,18 +95,6 @@ struct ModelsView: View {
                     Image(systemName: "wand.and.stars")
                 }
                 .help("Perfect Model Wizard")
-
-                Button(action: { showImportPicker = true }) {
-                    Image(systemName: "square.and.arrow.down")
-                }
-                .help("Import Model")
-
-                if selectedModel != nil {
-                    Button(action: { showExportPicker = true }) {
-                        Image(systemName: "square.and.arrow.up")
-                    }
-                    .help("Export Model")
-                }
 
                 Button(action: { showNewModel = true }) {
                     Image(systemName: "plus")
@@ -127,19 +109,6 @@ struct ModelsView: View {
             PerfectModelWizard()
                 .environmentObject(appState)
         }
-        .fileImporter(isPresented: $showImportPicker, allowedContentTypes: [.zip, .folder]) { result in
-            if case .success(let url) = result {
-                importModel(from: url)
-            }
-        }
-        .fileExporter(isPresented: $showExportPicker,
-                      document: selectedModel.map { ModelExportDocument(model: $0, appState: appState) },
-                      contentType: .zip,
-                      defaultFilename: selectedModel?.name ?? "model") { result in
-            if case .failure(let error) = result {
-                appState.showError("Export failed: \(error.localizedDescription)")
-            }
-        }
     }
 
     private func binding(for model: HeadstampModel) -> Binding<HeadstampModel> {
@@ -149,9 +118,6 @@ struct ModelsView: View {
         )
     }
 
-    private func importModel(from url: URL) {
-        appState.showError("Import functionality coming soon")
-    }
 }
 
 // MARK: - New Model Sheet
@@ -222,30 +188,6 @@ struct NewModelSheet: View {
     }
 }
 
-// MARK: - Model Export Document
-
-struct ModelExportDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.zip] }
-
-    let model: HeadstampModel
-    let appState: AppState
-
-    init(model: HeadstampModel, appState: AppState) {
-        self.model = model
-        self.appState = appState
-    }
-
-    init(configuration: ReadConfiguration) throws {
-        throw CocoaError(.fileReadCorruptFile)
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        // TODO: Create ZIP with model data and images
-        let data = try JSONEncoder().encode(model)
-        return FileWrapper(regularFileWithContents: data)
-    }
-}
-
 // MARK: - Model Detail View
 
 struct ModelDetailView: View {
@@ -259,7 +201,7 @@ struct ModelDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 // Model Settings
-                GroupBox("Settings") {
+                GroupBox {
                     VStack(alignment: .leading, spacing: 12) {
                         TextField("Name", text: $model.name)
                             .textFieldStyle(.roundedBorder)
@@ -278,105 +220,119 @@ struct ModelDetailView: View {
 
                         Toggle("Deep Learning", isOn: $model.useDeepLearning)
                     }
-                    .padding()
+                } label: {
+                    Label("Settings", systemImage: "gearshape")
+                        .font(.headline)
                 }
 
                 // Processing Settings
-                GroupBox("Processing Settings") {
+                GroupBox {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("Blur Size:")
+                        LabeledContent("Blur Size") {
                             Stepper("\(model.blurSize)", value: $model.blurSize, in: 0...100)
                         }
-                        HStack {
-                            Text("Blur Amount:")
+                        LabeledContent("Blur Amount") {
                             Stepper("\(model.blurAmount)", value: $model.blurAmount, in: 0...20)
                         }
-                        HStack {
-                            Text("Threshold:")
+                        LabeledContent("Threshold") {
                             Stepper("\(model.threshold)", value: $model.threshold, in: 0...255)
                         }
                     }
-                    .padding()
+                } label: {
+                    Label("Processing", systemImage: "slider.horizontal.3")
+                        .font(.headline)
                 }
 
                 // Model Enhancer
-                GroupBox("Model Enhancer") {
-                    VStack(alignment: .leading, spacing: 12) {
+                GroupBox {
+                    HStack {
                         Text("Enhance your training data for better accuracy")
-                            .font(.caption)
+                            .font(.callout)
                             .foregroundStyle(.secondary)
-
+                        Spacer()
                         Button("Open Model Enhancer...") {
                             showModelEnhancer = true
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    .padding()
+                } label: {
+                    Label("Model Enhancer", systemImage: "wand.and.stars")
+                        .font(.headline)
                 }
 
                 // Headstamps
-                GroupBox("Headstamps") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("\(model.headstamps.count) classifications")
-                            Spacer()
-                            Button("Add") { showNewHeadstamp = true }
-                        }
-
-                        if model.headstamps.isEmpty {
-                            Text("No headstamps defined")
-                                .foregroundStyle(.secondary)
-                                .padding(.vertical, 8)
-                        } else {
-                            ForEach(model.headstamps) { hs in
-                                HStack {
-                                    Text(hs.name)
-                                    Spacer()
-                                    Text("\(hs.imageCount) images")
-                                        .foregroundStyle(.secondary)
-                                    Button(role: .destructive) {
-                                        deleteHeadstamp(hs)
-                                    } label: {
-                                        Image(systemName: "trash")
-                                            .foregroundStyle(.red)
-                                    }
-                                    .buttonStyle(.borderless)
-                                }
-                                .padding(.vertical, 2)
+                GroupBox {
+                    if model.headstamps.isEmpty {
+                        Text("No headstamps defined")
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 4)
+                    } else {
+                        let columns = [GridItem(.adaptive(minimum: 140, maximum: 200), spacing: 8)]
+                        LazyVGrid(columns: columns, spacing: 8) {
+                            ForEach(model.headstamps.sorted(by: { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending })) { hs in
+                                HeadstampCard(headstamp: hs, onDelete: { deleteHeadstamp(hs) })
                             }
                         }
                     }
-                    .padding()
+                } label: {
+                    HStack {
+                        Label("Headstamps", systemImage: "circle.grid.3x3")
+                            .font(.headline)
+                        Text("\(model.headstamps.count)")
+                            .font(.caption)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(.secondary.opacity(0.15), in: Capsule())
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Add") { showNewHeadstamp = true }
+                    }
                 }
 
                 // Training Status
                 if model.isTrained {
-                    GroupBox("Training") {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Label("Model trained", systemImage: "checkmark.circle.fill")
+                    GroupBox {
+                        HStack(spacing: 16) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.title2)
                                 .foregroundStyle(.green)
-                            if let accuracy = model.trainingAccuracy {
-                                Text("Accuracy: \(accuracy * 100, specifier: "%.1f")%")
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Model Trained")
+                                    .fontWeight(.medium)
+                                if let accuracy = model.trainingAccuracy {
+                                    Text("Accuracy: \(accuracy * 100, specifier: "%.1f")%")
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                }
+                                if let date = model.lastTrainedDate {
+                                    Text(date, style: .relative)
+                                        .font(.caption)
+                                        .foregroundStyle(.tertiary)
+                                    + Text(" ago")
+                                        .font(.caption)
+                                        .foregroundStyle(.tertiary)
+                                }
                             }
-                            if let date = model.lastTrainedDate {
-                                Text("Trained: \(date.formatted(date: .abbreviated, time: .shortened))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+                            Spacer()
                             if let path = model.trainedModelPath {
                                 Text(path)
                                     .font(.caption2)
                                     .foregroundStyle(.tertiary)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
+                                    .frame(maxWidth: 200)
                             }
                         }
-                        .padding()
+                    } label: {
+                        Label("Training", systemImage: "brain")
+                            .font(.headline)
                     }
                 }
             }
-            .padding()
+            .frame(maxWidth: 600)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
+            .padding(.horizontal, 20)
         }
         .sheet(isPresented: $showNewHeadstamp) {
             VStack(spacing: 20) {
@@ -393,7 +349,8 @@ struct ModelDetailView: View {
                         showNewHeadstamp = false
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(newHeadstampName.isEmpty)
+                    .disabled(newHeadstampName.trimmingCharacters(in: .whitespaces).isEmpty
+                        || model.headstamps.contains(where: { $0.name.lowercased() == newHeadstampName.trimmingCharacters(in: .whitespaces).lowercased() }))
                 }
             }
             .padding()
@@ -407,6 +364,64 @@ struct ModelDetailView: View {
 
     private func deleteHeadstamp(_ headstamp: Headstamp) {
         model.headstamps.removeAll { $0.id == headstamp.id }
+    }
+}
+
+// MARK: - Headstamp Card
+
+struct HeadstampCard: View {
+    let headstamp: Headstamp
+    let onDelete: () -> Void
+    @State private var isHovering = false
+
+    private var fillFraction: Double {
+        min(Double(headstamp.imageCount) / 20.0, 1.0)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(headstamp.name)
+                    .fontWeight(.medium)
+                    .lineLimit(1)
+                Spacer()
+                if isHovering {
+                    Button(action: onDelete) {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .transition(.opacity)
+                }
+            }
+            Text("\(headstamp.imageCount) images")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(Color.secondary.opacity(0.15))
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(fillFraction >= 1.0 ? Color.green : Color.accentColor)
+                        .frame(width: geo.size.width * fillFraction)
+                }
+            }
+            .frame(height: 4)
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color(nsColor: .controlBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(Color.secondary.opacity(0.15), lineWidth: 1)
+        )
+        .onHover { hovering in
+            withAnimation(.easeInOut(duration: 0.15)) {
+                isHovering = hovering
+            }
+        }
     }
 }
 
@@ -437,6 +452,9 @@ struct ModelEnhancerView: View {
                 Spacer()
                 Button("Done") { dismiss() }
             }
+
+            ScrollView {
+                VStack(spacing: 16) {
 
             // Source model info
             GroupBox("Source Model: \(model.name)") {
@@ -538,8 +556,8 @@ struct ModelEnhancerView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-
-            Spacer()
+                } // end ScrollView VStack
+            } // end ScrollView
 
             HStack {
                 Button("Cancel") { dismiss() }
@@ -554,7 +572,8 @@ struct ModelEnhancerView: View {
             }
         }
         .padding()
-        .frame(width: 450, height: 580)
+        .frame(width: 450)
+        .frame(minHeight: 400, maxHeight: 700)
         .onAppear {
             enhancedModelName = "\(model.name)_Enhanced"
         }
@@ -575,68 +594,159 @@ struct ModelEnhancerView: View {
     private func runEnhancement() {
         isProcessing = true
         progress = 0
-        statusMessage = "Cloning model..."
+        statusMessage = "Creating model..."
 
-        Task {
-            // Step 1: Clone the model
-            var newModel = HeadstampModel(name: enhancedModelName, cartridgeId: model.cartridgeId)
-            newModel.processingMode = processingMode
-            newModel.blurSize = blurSize
-            newModel.blurAmount = blurAmount
-            newModel.primerMaskMode = model.primerMaskMode
-            newModel.useDeepLearning = model.useDeepLearning
-
-            // Copy headstamps
-            for hs in model.headstamps {
-                var newHs = Headstamp(name: hs.name, modelId: newModel.id)
-                newHs.imageCount = hs.imageCount * rotationCount
-                newModel.headstamps.append(newHs)
+        Task.detached {
+            // Step 1: Create the new model and directories
+            let newModel = await MainActor.run { () -> HeadstampModel in
+                var m = HeadstampModel(name: enhancedModelName)
+                m.processingMode = processingMode
+                m.blurSize = blurSize
+                m.blurAmount = blurAmount
+                m.primerMaskMode = model.primerMaskMode
+                m.primerMaskRadius = model.primerMaskRadius
+                m.useDeepLearning = model.useDeepLearning
+                return m
             }
 
-            progress = 0.2
-            statusMessage = "Adding rotations..."
-            try? await Task.sleep(for: .milliseconds(500))
+            let storage = await appState.storage
+            let imageProcessor = await appState.imageProcessor
+            let sourceModel = await model
 
-            // Step 2: Generate rotations (simulated)
-            progress = 0.5
-            statusMessage = "Processing images with \(processingMode.rawValue)..."
-            try? await Task.sleep(for: .milliseconds(500))
+            storage.createModelDirectories(for: newModel)
+
+            let headstamps = sourceModel.headstamps
+            let totalHeadstamps = headstamps.count
+            var newHeadstamps: [Headstamp] = []
+
+            // Step 2: Process each headstamp
+            for (hsIndex, hs) in headstamps.enumerated() {
+                let baseProgress = Double(hsIndex) / Double(totalHeadstamps)
+                await MainActor.run {
+                    progress = baseProgress * 0.9
+                    statusMessage = "Processing \(hs.name) (\(hsIndex + 1)/\(totalHeadstamps))..."
+                }
+
+                var newHs = Headstamp(name: hs.name, modelId: newModel.id)
+                let sourceDir = storage.getHeadstampDirectory(for: hs, in: sourceModel)
+                storage.createHeadstampDirectory(for: newHs, in: newModel)
+                let destDir = storage.getHeadstampDirectory(for: newHs, in: newModel)
+
+                // Get source images
+                guard let sourceFiles = try? FileManager.default.contentsOfDirectory(
+                    at: sourceDir, includingPropertiesForKeys: nil
+                ).filter({ $0.pathExtension.lowercased() == "png" }) else {
+                    newHeadstamps.append(newHs)
+                    continue
+                }
+
+                var savedCount = 0
+                let rotationAngles = (0..<rotationCount).map { i in
+                    Double(i) * (360.0 / Double(rotationCount))
+                }
+
+                for sourceFile in sourceFiles {
+                    guard let imageData = try? Data(contentsOf: sourceFile),
+                          let nsImage = NSImage(data: imageData),
+                          let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                        continue
+                    }
+
+                    // Generate rotated copies
+                    for angle in rotationAngles {
+                        guard let rotated = Self.rotateImage(cgImage, byDegrees: angle) else { continue }
+
+                        let filename = "\(UUID().uuidString).png"
+                        let destURL = destDir.appendingPathComponent(filename)
+                        let outImage = NSImage(cgImage: rotated, size: NSSize(width: rotated.width, height: rotated.height))
+                        if let tiffData = outImage.tiffRepresentation,
+                           let bitmap = NSBitmapImageRep(data: tiffData),
+                           let pngData = bitmap.representation(using: .png, properties: [:]) {
+                            try? pngData.write(to: destURL)
+                            savedCount += 1
+                        }
+                    }
+                }
+
+                newHs.imageCount = savedCount
+                newHeadstamps.append(newHs)
+            }
 
             // Step 3: Balance if needed
             if balanceModel {
-                progress = 0.7
-                statusMessage = "Balancing model..."
-                try? await Task.sleep(for: .milliseconds(500))
+                await MainActor.run {
+                    progress = 0.9
+                    statusMessage = "Balancing model..."
+                }
 
-                let maxCount = newModel.headstamps.map(\.imageCount).max() ?? 0
-                for i in 0..<newModel.headstamps.count {
-                    newModel.headstamps[i].imageCount = maxCount
+                let maxCount = newHeadstamps.map(\.imageCount).max() ?? 0
+                for i in 0..<newHeadstamps.count {
+                    let hs = newHeadstamps[i]
+                    if hs.imageCount < maxCount && hs.imageCount > 0 {
+                        let destDir = storage.getHeadstampDirectory(for: hs, in: newModel)
+                        guard let existingFiles = try? FileManager.default.contentsOfDirectory(
+                            at: destDir, includingPropertiesForKeys: nil
+                        ).filter({ $0.pathExtension.lowercased() == "png" }) else { continue }
+
+                        var currentCount = hs.imageCount
+                        var fileIndex = 0
+                        while currentCount < maxCount {
+                            let sourceFile = existingFiles[fileIndex % existingFiles.count]
+                            let destURL = destDir.appendingPathComponent("\(UUID().uuidString).png")
+                            try? FileManager.default.copyItem(at: sourceFile, to: destURL)
+                            currentCount += 1
+                            fileIndex += 1
+                        }
+                        newHeadstamps[i].imageCount = currentCount
+                    }
                 }
             }
 
-            progress = 0.9
-            statusMessage = "Saving enhanced model..."
-            try? await Task.sleep(for: .milliseconds(300))
-
-            // Add the new model
-            appState.createModel(name: newModel.name)
-            if var createdModel = appState.models.first(where: { $0.name == newModel.name }) {
-                createdModel.processingMode = newModel.processingMode
-                createdModel.blurSize = newModel.blurSize
-                createdModel.blurAmount = newModel.blurAmount
-                createdModel.primerMaskMode = newModel.primerMaskMode
-                createdModel.useDeepLearning = newModel.useDeepLearning
-                createdModel.headstamps = newModel.headstamps
-                appState.updateModel(createdModel)
+            // Step 4: Save the model
+            await MainActor.run {
+                progress = 0.95
+                statusMessage = "Saving model..."
             }
 
-            progress = 1.0
-            statusMessage = "Enhancement complete!"
-            try? await Task.sleep(for: .milliseconds(500))
+            await MainActor.run {
+                var finalModel = newModel
+                finalModel.headstamps = newHeadstamps
+                appState.models.append(finalModel)
+                appState.saveData()
 
-            isProcessing = false
-            dismiss()
+                progress = 1.0
+                statusMessage = "Enhancement complete!"
+                isProcessing = false
+                dismiss()
+            }
         }
+    }
+
+    /// Rotate a CGImage by the given angle in degrees.
+    private static func rotateImage(_ image: CGImage, byDegrees degrees: Double) -> CGImage? {
+        if degrees == 0 { return image }
+
+        let radians = degrees * .pi / 180.0
+        let width = image.width
+        let height = image.height
+        let size = CGSize(width: width, height: height)
+
+        guard let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+
+        context.translateBy(x: size.width / 2, y: size.height / 2)
+        context.rotate(by: radians)
+        context.translateBy(x: -size.width / 2, y: -size.height / 2)
+        context.draw(image, in: CGRect(origin: .zero, size: size))
+
+        return context.makeImage()
     }
 }
 
@@ -908,7 +1018,7 @@ struct PerfectModelWizard: View {
 
             GroupBox {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("Go to Configuration → Fine Tuning", systemImage: "gear")
+                    Label("Go to Settings → Fine Tuning", systemImage: "gear")
                     Label("Click \"Recommended\" to apply these settings", systemImage: "hand.tap")
                     Label("Place brass under camera and click \"Capture\"", systemImage: "camera")
                     Label("Click on image to center the detection circle", systemImage: "target")

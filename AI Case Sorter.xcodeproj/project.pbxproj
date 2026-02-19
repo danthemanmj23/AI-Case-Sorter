@@ -7,6 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E70C7A242F47008B00C92852 /* StatusBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70C7A232F47008B00C92852 /* StatusBarView.swift */; };
+		E70C7A262F4700BA00C92852 /* HardwareSettingsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70C7A252F4700BA00C92852 /* HardwareSettingsTab.swift */; };
+		E70C7A282F4700BB00C92852 /* CameraSettingsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70C7A272F4700BB00C92852 /* CameraSettingsTab.swift */; };
+		E70C7A2A2F4700BC00C92852 /* AdvancedSettingsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70C7A292F4700BC00C92852 /* AdvancedSettingsTab.swift */; };
+		E70C7A2C2F47011000C92852 /* FineTuningSettingsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70C7A2B2F47011000C92852 /* FineTuningSettingsTab.swift */; };
+		E70C7A2E2F47012400C92852 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70C7A2D2F47012400C92852 /* SettingsView.swift */; };
+		E70C7A302F47020000C92852 /* SorterWheelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70C7A2F2F47020000C92852 /* SorterWheelView.swift */; };
+		E70C7A322F47020100C92852 /* SorterVisualizationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70C7A312F47020100C92852 /* SorterVisualizationView.swift */; };
+		E70C7A402F47C52100C92852 /* ReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70C7A3F2F47C52100C92852 /* ReviewView.swift */; };
 		E7B9FB892F418B9B0037F613 /* RunView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB852F418B9B0037F613 /* RunView.swift */; };
 		E7B9FB8A2F418B9B0037F613 /* SerialManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB862F418B9B0037F613 /* SerialManager.swift */; };
 		E7B9FB8B2F418B9B0037F613 /* StorageManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB872F418B9B0037F613 /* StorageManager.swift */; };
@@ -15,7 +24,6 @@
 		E7B9FB8E2F418B9B0037F613 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB832F418B9B0037F613 /* Models.swift */; };
 		E7B9FB8F2F418B9B0037F613 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB812F418B9B0037F613 /* ContentView.swift */; };
 		E7B9FB902F418B9B0037F613 /* MLManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB822F418B9B0037F613 /* MLManager.swift */; };
-		E7B9FB912F418B9B0037F613 /* ConfigurationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB802F418B9B0037F613 /* ConfigurationView.swift */; };
 		E7B9FB922F418B9B0037F613 /* ModelsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB842F418B9B0037F613 /* ModelsView.swift */; };
 		E7B9FB932F418B9B0037F613 /* TrainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB882F418B9B0037F613 /* TrainView.swift */; };
 		E7B9FB942F418B9B0037F613 /* CameraManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB7F2F418B9B0037F613 /* CameraManager.swift */; };
@@ -23,11 +31,19 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		E70C7A232F47008B00C92852 /* StatusBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarView.swift; sourceTree = "<group>"; };
+		E70C7A252F4700BA00C92852 /* HardwareSettingsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareSettingsTab.swift; sourceTree = "<group>"; };
+		E70C7A272F4700BB00C92852 /* CameraSettingsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraSettingsTab.swift; sourceTree = "<group>"; };
+		E70C7A292F4700BC00C92852 /* AdvancedSettingsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedSettingsTab.swift; sourceTree = "<group>"; };
+		E70C7A2B2F47011000C92852 /* FineTuningSettingsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FineTuningSettingsTab.swift; sourceTree = "<group>"; };
+		E70C7A2D2F47012400C92852 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		E70C7A2F2F47020000C92852 /* SorterWheelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SorterWheelView.swift; sourceTree = "<group>"; };
+		E70C7A312F47020100C92852 /* SorterVisualizationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SorterVisualizationView.swift; sourceTree = "<group>"; };
+		E70C7A3F2F47C52100C92852 /* ReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewView.swift; sourceTree = "<group>"; };
 		E7B9FB6F2F418B630037F613 /* AI Case Sorter.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "AI Case Sorter.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		E7B9FB7D2F418B9B0037F613 /* AICaseSorterApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AICaseSorterApp.swift; sourceTree = "<group>"; };
 		E7B9FB7E2F418B9B0037F613 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		E7B9FB7F2F418B9B0037F613 /* CameraManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraManager.swift; sourceTree = "<group>"; };
-		E7B9FB802F418B9B0037F613 /* ConfigurationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationView.swift; sourceTree = "<group>"; };
 		E7B9FB812F418B9B0037F613 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		E7B9FB822F418B9B0037F613 /* MLManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MLManager.swift; sourceTree = "<group>"; };
 		E7B9FB832F418B9B0037F613 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -66,7 +82,6 @@
 				E7B9FB7D2F418B9B0037F613 /* AICaseSorterApp.swift */,
 				E7B9FB7E2F418B9B0037F613 /* AppState.swift */,
 				E7B9FB7F2F418B9B0037F613 /* CameraManager.swift */,
-				E7B9FB802F418B9B0037F613 /* ConfigurationView.swift */,
 				E7B9FB812F418B9B0037F613 /* ContentView.swift */,
 				E7B9FB822F418B9B0037F613 /* MLManager.swift */,
 				E7B9FB832F418B9B0037F613 /* Models.swift */,
@@ -76,6 +91,15 @@
 				E7B9FB872F418B9B0037F613 /* StorageManager.swift */,
 				E7B9FB882F418B9B0037F613 /* TrainView.swift */,
 				E7B9FB952F41B51E0037F613 /* ImageProcessor.swift */,
+				E70C7A232F47008B00C92852 /* StatusBarView.swift */,
+				E70C7A252F4700BA00C92852 /* HardwareSettingsTab.swift */,
+				E70C7A272F4700BB00C92852 /* CameraSettingsTab.swift */,
+				E70C7A292F4700BC00C92852 /* AdvancedSettingsTab.swift */,
+				E70C7A2B2F47011000C92852 /* FineTuningSettingsTab.swift */,
+				E70C7A2D2F47012400C92852 /* SettingsView.swift */,
+				E70C7A2F2F47020000C92852 /* SorterWheelView.swift */,
+				E70C7A312F47020100C92852 /* SorterVisualizationView.swift */,
+				E70C7A3F2F47C52100C92852 /* ReviewView.swift */,
 			);
 			sourceTree = "<group>";
 		};
@@ -165,16 +189,24 @@
 				E7B9FB892F418B9B0037F613 /* RunView.swift in Sources */,
 				E7B9FB8A2F418B9B0037F613 /* SerialManager.swift in Sources */,
 				E7B9FB8B2F418B9B0037F613 /* StorageManager.swift in Sources */,
+				E70C7A282F4700BB00C92852 /* CameraSettingsTab.swift in Sources */,
 				E7B9FB8C2F418B9B0037F613 /* AppState.swift in Sources */,
 				E7B9FB962F41B51E0037F613 /* ImageProcessor.swift in Sources */,
 				E7B9FB8D2F418B9B0037F613 /* AICaseSorterApp.swift in Sources */,
+				E70C7A2C2F47011000C92852 /* FineTuningSettingsTab.swift in Sources */,
+				E70C7A262F4700BA00C92852 /* HardwareSettingsTab.swift in Sources */,
 				E7B9FB8E2F418B9B0037F613 /* Models.swift in Sources */,
 				E7B9FB8F2F418B9B0037F613 /* ContentView.swift in Sources */,
+				E70C7A2A2F4700BC00C92852 /* AdvancedSettingsTab.swift in Sources */,
 				E7B9FB902F418B9B0037F613 /* MLManager.swift in Sources */,
-				E7B9FB912F418B9B0037F613 /* ConfigurationView.swift in Sources */,
+				E70C7A402F47C52100C92852 /* ReviewView.swift in Sources */,
+				E70C7A242F47008B00C92852 /* StatusBarView.swift in Sources */,
 				E7B9FB922F418B9B0037F613 /* ModelsView.swift in Sources */,
 				E7B9FB932F418B9B0037F613 /* TrainView.swift in Sources */,
 				E7B9FB942F418B9B0037F613 /* CameraManager.swift in Sources */,
+				E70C7A2E2F47012400C92852 /* SettingsView.swift in Sources */,
+				E70C7A302F47020000C92852 /* SorterWheelView.swift in Sources */,
+				E70C7A322F47020100C92852 /* SorterVisualizationView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
