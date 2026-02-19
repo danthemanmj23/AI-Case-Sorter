@@ -7,10 +7,9 @@ import SwiftUI
 
 struct TrainView: View {
     @EnvironmentObject var appState: AppState
-    @State private var selectedModel: HeadstampModel?
     @State private var selectedHeadstamp: Headstamp?
     @State private var capturedCount = 0
-    @State private var sessionCounts: [String: Int] = [:]  // Per-headstamp session counts
+    @State private var sessionCounts: [String: Int] = [:]
     @State private var showSessionStats = false
     @State private var newHeadstampName = ""
     @State private var showTraining = false
@@ -18,310 +17,392 @@ struct TrainView: View {
     @State private var lastPrediction: (String, Double)?
     @State private var processedImage: CGImage?
     @State private var feedBatchCount = 10
+    @State private var detectedCircle: (x: Double, y: Double, radius: Double)?
 
     var body: some View {
-        HStack(spacing: 0) {
-            // Left side - Image Previews
-            VStack(spacing: 0) {
-                // Raw Camera Preview
-                VStack {
-                    Text("Raw").font(.caption).foregroundStyle(.secondary)
-                    if let frame = appState.camera.currentFrame {
-                        GeometryReader { geo in
-                            let imageSize = CGSize(width: frame.width, height: frame.height)
-                            let previewSize = geo.size
-                            let aspectFill = min(previewSize.width / imageSize.width, previewSize.height / imageSize.height)
-                            let scaledImageSize = CGSize(width: imageSize.width * aspectFill, height: imageSize.height * aspectFill)
-                            let offsetX = (previewSize.width - scaledImageSize.width) / 2
-                            let offsetY = (previewSize.height - scaledImageSize.height) / 2
-                            
-                            let config = appState.serial.imageProcessingConfig
-                            let circleX = config.circleX * aspectFill + offsetX
-                            let circleY = config.circleY * aspectFill + offsetY
-                            let circleRadius = config.circleRadius * aspectFill
-                            
-                            Image(decorative: frame, scale: 1.0)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            
-                            Circle()
-                                .stroke(Color.green, lineWidth: 2)
-                                .frame(width: circleRadius * 2, height: circleRadius * 2)
-                                .position(x: circleX, y: circleY)
-                        }
-                    } else {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.gray.opacity(0.2))
-                            .overlay {
-                                Text("Camera Inactive")
-                                    .foregroundStyle(.secondary)
-                            }
+        VStack(spacing: 0) {
+            // Top model bar — full width
+            HStack(spacing: 12) {
+                Text("Model:")
+                    .foregroundStyle(.secondary)
+                Picker("", selection: $appState.selectedModel) {
+                    Text("Choose...").tag(nil as HeadstampModel?)
+                    ForEach(appState.models) { m in
+                        Text(m.name).tag(m as HeadstampModel?)
                     }
                 }
-                .frame(maxHeight: .infinity)
-                .background(Color.black)
+                .frame(maxWidth: 250)
+                .labelsHidden()
 
-                Divider()
-
-                // Processed Image Preview
-                VStack {
-                    Text("Processed").font(.caption).foregroundStyle(.secondary)
-                    if let img = processedImage {
-                        Image(decorative: img, scale: 1.0)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                    } else {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.gray.opacity(0.2))
-                            .overlay {
-                                Text("No processed image")
-                                    .foregroundStyle(.secondary)
-                            }
-                    }
+                if let m = appState.selectedModel {
+                    Text("\(m.headstamps.count) headstamps, \(m.totalImageCount) images")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .frame(maxHeight: .infinity)
-                .background(Color.black)
+
+                Spacer()
             }
-            .frame(minWidth: 300)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(
+                appState.selectedModel != nil
+                    ? Color.accentColor.opacity(0.08)
+                    : Color.secondary.opacity(0.03)
+            )
 
             Divider()
 
-            // Right side - Controls
-            ScrollView {
-                VStack(spacing: 16) {
-                    // Model Selection
-                    GroupBox("Model") {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Picker("Select", selection: $selectedModel) {
-                                Text("Choose...").tag(nil as HeadstampModel?)
-                                ForEach(appState.models) { m in
-                                    Text(m.name).tag(m as HeadstampModel?)
-                                }
-                            }
-                            if let m = selectedModel {
-                                Text("\(m.headstamps.count) headstamps, \(m.totalImageCount) images")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(8)
-                    }
-
-                    // Classification Selection
-                    GroupBox("Classification") {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Picker("Headstamp", selection: $selectedHeadstamp) {
-                                Text("Select...").tag(nil as Headstamp?)
-                                if let m = selectedModel {
-                                    ForEach(m.headstamps) { hs in
-                                        Text("\(hs.name) (\(hs.imageCount))").tag(hs as Headstamp?)
-                                    }
-                                }
-                            }
-                            
-                            HStack {
-                                TextField("New headstamp name", text: $newHeadstampName)
-                                    .textFieldStyle(.roundedBorder)
-                            }
-                            
-                            if !newHeadstampName.isEmpty {
-                                Text("Will create '\(newHeadstampName)' and save to it")
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
-                            }
-                        }
-                        .padding(8)
-                    }
-
-                    // Prediction Display
-                    GroupBox("Prediction") {
-                        HStack(spacing: 20) {
-                            VStack(alignment: .leading) {
-                                Text("Classification:").font(.caption).foregroundStyle(.secondary)
-                                if let (classification, _) = lastPrediction {
-                                    Text(classification).font(.headline).bold()
-                                } else {
-                                    Text("—").font(.headline).foregroundStyle(.secondary)
-                                }
-                            }
-
-                            VStack(alignment: .leading) {
-                                Text("Confidence:").font(.caption).foregroundStyle(.secondary)
-                                if let (_, confidence) = lastPrediction {
-                                    Text("\(Int(confidence * 100))%")
-                                        .font(.headline)
-                                        .bold()
-                                        .foregroundStyle(confidence >= 0.7 ? .green : .orange)
-                                } else {
-                                    Text("—").font(.headline).foregroundStyle(.secondary)
-                                }
-                            }
-
-                            Spacer()
-
-                            Button("Predict") {
-                                runPrediction()
-                            }
-                            .disabled(!canPredict)
-                        }
-                        .padding(8)
-                    }
-
-                    // Main Actions
-                    GroupBox("Actions") {
-                        VStack(spacing: 12) {
-                            HStack(spacing: 12) {
-                                Button {
-                                    saveAndNext()
-                                } label: {
-                                    VStack {
-                                        Image(systemName: "checkmark.circle.fill").font(.title)
-                                        Text("Save & Next")
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(!canSave)
-
-                                Button {
-                                    skip()
-                                } label: {
-                                    VStack {
-                                        Image(systemName: "forward.fill").font(.title)
-                                        Text("Skip")
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.bordered)
-                                .disabled(!appState.serial.connectionState.isConnected)
-                            }
-
-                            Divider()
-
-                            HStack {
-                                Text("Feed Batch:")
-                                Stepper("\(feedBatchCount)", value: $feedBatchCount, in: 1...100)
-                                Button("Go") {
-                                    feedBatch()
-                                }
-                                .disabled(!appState.serial.connectionState.isConnected)
-                            }
-
-                            Text("Session: \(capturedCount) captured")
-                                .font(.caption).foregroundStyle(.secondary)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 6)
-                                        .fill(Color.secondary.opacity(0.1))
-                                )
-                                .onHover { hovering in
-                                    showSessionStats = hovering
-                                }
-                                .popover(isPresented: $showSessionStats, arrowEdge: .top) {
-                                    SessionStatsView(sessionCounts: sessionCounts, totalCount: capturedCount)
-                                }
-                        }
-                        .padding(8)
-                    }
-
-                    // Options
-                    GroupBox("Options") {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Toggle("Skip Prediction", isOn: $trainConfig.skipPrediction)
-                                .toggleStyle(.checkbox)
-
-                            Toggle("Sort While Training", isOn: $trainConfig.sortWhileTraining)
-                                .toggleStyle(.checkbox)
-                            
-                            Divider()
-                            
-                            HStack {
-                                Text("Settle Delay:")
-                                Stepper(
-                                    "\(appState.serial.config.feedSettleDelay)ms",
-                                    value: $appState.serial.config.feedSettleDelay,
-                                    in: 100...2000,
-                                    step: 50
-                                )
-                            }
-                            Text("Time to wait after feed before capture")
+            // Main content: left preview area + right controls
+            HStack(spacing: 0) {
+                // Left side — fills remaining space
+                if appState.camera.isCapturing {
+                    VStack(spacing: 0) {
+                        // Raw Camera Preview
+                        VStack(spacing: 4) {
+                            Text("Raw")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                        }
-                        .padding(8)
-                    }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 8)
+                                .padding(.top, 4)
 
-                    // Headstamp Counts Table
-                    if let model = selectedModel, !model.headstamps.isEmpty {
-                        GroupBox("Image Counts") {
-                            VStack(alignment: .leading, spacing: 4) {
-                                ForEach(model.headstamps.sorted(by: { $0.imageCount > $1.imageCount })) { hs in
-                                    HStack {
-                                        Text(hs.name)
-                                            .fontWeight(selectedHeadstamp?.id == hs.id ? .bold : .regular)
-                                        Spacer()
-                                        Text("\(hs.imageCount)")
+                            if let frame = appState.camera.currentFrame {
+                                RawPreviewOverlay(
+                                    frame: frame,
+                                    config: appState.serial.imageProcessingConfig,
+                                    detectedCircle: detectedCircle
+                                )
+                            } else {
+                                RoundedRectangle(cornerRadius: 8)
+                                    .fill(Color.gray.opacity(0.2))
+                                    .overlay {
+                                        Text("Camera Inactive")
                                             .foregroundStyle(.secondary)
                                     }
-                                    .padding(.vertical, 2)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        selectedHeadstamp = hs
+                            }
+                        }
+                        .frame(maxHeight: .infinity)
+                        .background(Color.black)
+
+                        Divider()
+
+                        // Processed Image Preview
+                        VStack(spacing: 4) {
+                            Text("Processed")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 8)
+                                .padding(.top, 4)
+
+                            if let img = processedImage {
+                                Image(decorative: img, scale: 1.0)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                            } else {
+                                RoundedRectangle(cornerRadius: 8)
+                                    .fill(Color.gray.opacity(0.2))
+                                    .overlay {
+                                        Text("No processed image")
+                                            .foregroundStyle(.secondary)
+                                    }
+                            }
+                        }
+                        .frame(maxHeight: .infinity)
+                        .background(Color.black)
+                    }
+                } else {
+                    // Centered placeholder when camera is off
+                    VStack(spacing: 16) {
+                        Spacer()
+                        Image(systemName: "camera.badge.ellipsis")
+                            .font(.system(size: 48))
+                            .foregroundStyle(.tertiary)
+                        Text("Connect Camera to Preview")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                        Text("Use Settings to activate your camera.")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 250)
+                        Button("Open Settings") {
+                            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        Spacer()
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+
+                Divider()
+
+                // Right side — Controls (inspector sidebar)
+                ScrollView {
+                    VStack(spacing: 12) {
+                        // Classification
+                        GroupBox {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Picker("Headstamp", selection: $selectedHeadstamp) {
+                                    Text("Select...").tag(nil as Headstamp?)
+                                    if let m = appState.selectedModel {
+                                        ForEach(m.headstamps.sorted(by: { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending })) { hs in
+                                            Text("\(hs.name) (\(hs.imageCount))").tag(hs as Headstamp?)
+                                        }
+                                    }
+                                }
+                                .labelsHidden()
+
+                                TextField("New headstamp name", text: $newHeadstampName)
+                                    .textFieldStyle(.roundedBorder)
+                                    .controlSize(.small)
+                                    .onSubmit {
+                                        if canSave { saveAndNext() }
+                                    }
+
+                                if !newHeadstampName.isEmpty {
+                                    Text("Will create '\(newHeadstampName)' and save to it")
+                                        .font(.caption2)
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                        } label: {
+                            Label("Classification", systemImage: "tag")
+                                .font(.subheadline.weight(.medium))
+                        }
+
+                        // Prediction
+                        GroupBox {
+                            HStack(spacing: 8) {
+                                if let (classification, confidence) = lastPrediction {
+                                    Text(classification)
+                                        .font(.system(.body, design: .rounded, weight: .semibold))
+                                    Spacer()
+                                    Text("\(Int(confidence * 100))%")
+                                        .font(.system(.body, design: .rounded, weight: .bold))
+                                        .foregroundStyle(confidence >= 0.5 ? .green : .orange)
+                                } else {
+                                    Text("—")
+                                        .foregroundStyle(.tertiary)
+                                    Spacer()
+                                }
+                                Button("Predict") {
+                                    runPrediction()
+                                }
+                                .controlSize(.small)
+                                .disabled(!canPredict)
+                            }
+                        } label: {
+                            Label("Prediction", systemImage: "sparkle.magnifyingglass")
+                                .font(.subheadline.weight(.medium))
+                        }
+
+                        // Actions
+                        GroupBox {
+                            VStack(spacing: 8) {
+                                HStack(spacing: 8) {
+                                    Button {
+                                        saveAndNext()
+                                    } label: {
+                                        Label("Save & Next", systemImage: "checkmark.circle.fill")
+                                            .frame(maxWidth: .infinity)
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .controlSize(.regular)
+                                    .disabled(!canSave)
+                                    .keyboardShortcut(.return, modifiers: [])
+
+                                    Button {
+                                        skip()
+                                    } label: {
+                                        Label("Skip", systemImage: "forward.fill")
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.regular)
+                                    .disabled(!appState.serial.connectionState.isConnected)
+                                }
+
+                                HStack(spacing: 6) {
+                                    Text("Feed Batch:")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Stepper("\(feedBatchCount)", value: $feedBatchCount, in: 1...100)
+                                        .controlSize(.small)
+                                    Button("Go") {
+                                        feedBatch()
+                                    }
+                                    .controlSize(.small)
+                                    .disabled(!appState.serial.connectionState.isConnected)
+                                }
+
+                                if appState.serial.waitingForBrass {
+                                    Label("Waiting for brass", systemImage: "hourglass")
+                                        .foregroundStyle(.orange)
+                                        .font(.caption)
+                                }
+                            }
+                        } label: {
+                            Label("Actions", systemImage: "bolt.fill")
+                                .font(.subheadline.weight(.medium))
+                        }
+
+                        // Image Counts
+                        if let model = appState.selectedModel, !model.headstamps.isEmpty {
+                            GroupBox {
+                                FlowLayout(spacing: 6) {
+                                    ForEach(model.headstamps.sorted(by: { $0.imageCount > $1.imageCount })) { hs in
+                                        HStack(spacing: 4) {
+                                            Text(hs.name)
+                                                .fontWeight(selectedHeadstamp?.id == hs.id ? .bold : .regular)
+                                            Text("\(hs.imageCount)")
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .font(.caption)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(
+                                            selectedHeadstamp?.id == hs.id
+                                                ? Color.accentColor.opacity(0.15)
+                                                : Color.secondary.opacity(0.08),
+                                            in: Capsule()
+                                        )
+                                        .onTapGesture {
+                                            selectedHeadstamp = hs
+                                        }
+                                    }
+                                }
+                            } label: {
+                                Label("Image Counts", systemImage: "photo.stack")
+                                    .font(.subheadline.weight(.medium))
+                            }
+                        }
+
+                        // Training
+                        if let m = appState.selectedModel, m.isTrained, m.hasUntrainedImages {
+                            HStack(spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.orange)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(m.untrainedImageCount) new images since last training")
+                                        .font(.caption)
+                                        .fontWeight(.medium)
+                                    Text("Retrain to improve model accuracy")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                            }
+                            .padding(8)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .fill(Color.orange.opacity(0.1))
+                                    .strokeBorder(Color.orange.opacity(0.3), lineWidth: 1)
+                            )
+                        }
+
+                        GroupBox {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Button {
+                                    showTraining = true
+                                    trainModel()
+                                } label: {
+                                    Label("Train Model", systemImage: "brain")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.regular)
+                                .disabled(appState.selectedModel == nil || (appState.selectedModel?.totalImageCount ?? 0) < 10)
+
+                                if let m = appState.selectedModel {
+                                    if m.totalImageCount < 10 {
+                                        Text("Need at least 10 images")
+                                            .font(.caption).foregroundStyle(.orange)
+                                    } else if m.isTrained {
+                                        Text("Last trained: \(m.lastTrainedDate?.formatted(date: .abbreviated, time: .shortened) ?? "Unknown")")
+                                            .font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
                             }
-                            .padding(8)
+                        } label: {
+                            Label("Training", systemImage: "cpu")
+                                .font(.subheadline.weight(.medium))
                         }
                     }
-
-                    // Training
-                    GroupBox("Training") {
-                        VStack(spacing: 8) {
-                            Button {
-                                showTraining = true
-                                trainModel()
-                            } label: {
-                                Label("Train Model", systemImage: "brain")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(selectedModel == nil || (selectedModel?.totalImageCount ?? 0) < 10)
-
-                            if let m = selectedModel {
-                                if m.totalImageCount < 10 {
-                                    Text("Need at least 10 images")
-                                        .font(.caption).foregroundStyle(.orange)
-                                } else if m.isTrained {
-                                    Text("Last trained: \(m.lastTrainedDate?.formatted(date: .abbreviated, time: .shortened) ?? "Unknown")")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .padding(8)
-                    }
+                    .padding(12)
                 }
-                .padding()
+                .frame(width: 320)
             }
-            .frame(width: 320)
+
+            Divider()
+
+            // Bottom options bar
+            HStack(spacing: 20) {
+                Toggle("Skip Prediction", isOn: $trainConfig.skipPrediction)
+                    .toggleStyle(.checkbox)
+
+                Toggle("Sort While Training", isOn: $trainConfig.sortWhileTraining)
+                    .toggleStyle(.checkbox)
+
+                HStack(spacing: 4) {
+                    Text("Settle:")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Stepper(
+                        "\(appState.serial.config.feedSettleDelay)ms",
+                        value: $appState.serial.config.feedSettleDelay,
+                        in: 100...2000,
+                        step: 50
+                    )
+                }
+
+                Spacer()
+
+                Text("Session: \(capturedCount) captured")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.secondary.opacity(0.1))
+                    )
+                    .onHover { hovering in
+                        showSessionStats = hovering
+                    }
+                    .popover(isPresented: $showSessionStats, arrowEdge: .top) {
+                        SessionStatsView(sessionCounts: sessionCounts, totalCount: capturedCount)
+                    }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(.bar)
         }
         .navigationTitle("Train")
         .sheet(isPresented: $showTraining) {
             VStack(spacing: 20) {
                 Text("Training").font(.headline)
-                ProgressView(value: appState.ml.trainingProgress)
-                    .frame(width: 250)
-                Text(appState.ml.trainingStatus)
-                    .foregroundStyle(.secondary)
-                if !appState.ml.isTraining {
+                if appState.ml.isTraining {
+                    ProgressView()
+                        .controlSize(.large)
+                    Text(appState.ml.trainingStatus)
+                        .foregroundStyle(.secondary)
+                } else {
+                    if appState.ml.trainingStatus == "Complete!" {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.largeTitle)
+                            .foregroundStyle(.green)
+                    }
+                    Text(appState.ml.trainingStatus)
+                        .foregroundStyle(.secondary)
                     Button("Done") { showTraining = false }
                         .buttonStyle(.borderedProminent)
                 }
             }
             .padding()
-            .frame(width: 350, height: 180)
+            .frame(width: 350, height: 200)
         }
-        .onChange(of: selectedModel) { _, newModel in
+        .onChange(of: appState.selectedModel) { _, newModel in
             if let m = newModel, let path = m.trainedModelPath {
                 try? appState.ml.loadModel(from: URL(fileURLWithPath: path))
             }
@@ -336,53 +417,47 @@ struct TrainView: View {
     private var canPredict: Bool {
         appState.ml.isModelLoaded && appState.camera.currentFrame != nil
     }
-    
+
     private var canSave: Bool {
-        // Can save if we have a model AND either:
-        // - A headstamp is selected, OR
-        // - A new headstamp name is entered
-        selectedModel != nil && (selectedHeadstamp != nil || !newHeadstampName.isEmpty)
+        appState.selectedModel != nil && (selectedHeadstamp != nil || !newHeadstampName.isEmpty)
     }
 
     private func feedAndCapture() async {
-        await appState.serial.feedNext()
-        // Wait for brass to settle (configurable delay)
-        let delayMs = appState.serial.config.feedSettleDelay
-        try? await Task.sleep(for: .milliseconds(delayMs))
+        do {
+            try await appState.serial.sendAndWaitForDone("xf:0")
+            let delayMs = appState.serial.config.feedSettleDelay
+            try? await Task.sleep(for: .milliseconds(delayMs))
+        } catch {
+            appState.showError(error.localizedDescription)
+            return
+        }
         captureImage()
     }
-    
+
     private func saveAndNext() {
-        guard var model = selectedModel else { return }
-        
-        // If new headstamp name is entered, check if it already exists
+        guard var model = appState.selectedModel else { return }
+
         if !newHeadstampName.isEmpty {
             let trimmedName = newHeadstampName.trimmingCharacters(in: .whitespaces)
             if let existingHs = model.headstamps.first(where: { $0.name.lowercased() == trimmedName.lowercased() }) {
-                // Use existing headstamp
                 selectedHeadstamp = existingHs
             } else {
-                // Create new headstamp
                 let newHs = Headstamp(name: trimmedName, modelId: model.id)
                 model.addHeadstamp(newHs)
                 appState.updateModel(model)
-                selectedModel = model
                 selectedHeadstamp = newHs
             }
             newHeadstampName = ""
         }
-        
-        // Save the current image
+
         saveImage()
-        
-        // Feed and capture next
+
         Task {
             await feedAndCapture()
         }
     }
-    
+
     private func skip() {
-        // Just feed and capture without saving
         Task {
             await feedAndCapture()
         }
@@ -391,14 +466,12 @@ struct TrainView: View {
     private func captureImage() {
         guard let frame = appState.camera.currentFrame else { return }
 
-        // Start with configured circle values (manual mode defaults)
         var circleX = appState.serial.imageProcessingConfig.circleX
         var circleY = appState.serial.imageProcessingConfig.circleY
         var circleRadius = appState.serial.imageProcessingConfig.circleRadius
 
         let detectionMode = appState.serial.imageProcessingConfig.detectionMode
 
-        // Run automatic detection if in Automatic mode
         if detectionMode == .automatic {
             let detectionConfig = ImageProcessor.DetectionConfig.from(
                 imageConfig: appState.serial.imageProcessingConfig
@@ -407,44 +480,39 @@ struct TrainView: View {
                 circleX = detected.x
                 circleY = detected.y
                 circleRadius = detected.radius
+                detectedCircle = detected
             }
         }
-        
-        // Validate circle is within image bounds, fallback to center if not
+
         let imageWidth = Double(frame.width)
         let imageHeight = Double(frame.height)
         if circleX - circleRadius < 0 || circleX + circleRadius > imageWidth ||
            circleY - circleRadius < 0 || circleY + circleRadius > imageHeight {
-            // Circle is out of bounds - fallback to centered circle
             circleX = imageWidth / 2
             circleY = imageHeight / 2
             circleRadius = min(imageWidth, imageHeight) / 3
+            detectedCircle = (x: circleX, y: circleY, radius: circleRadius)
         }
-        
-        // Build processing config from image settings + model settings
+
         var processingConfig = ImageProcessor.ProcessingConfig()
         processingConfig.circleX = circleX
         processingConfig.circleY = circleY
         processingConfig.circleRadius = circleRadius
         processingConfig.cropPadding = appState.serial.imageProcessingConfig.cropPadding
         processingConfig.processingMode = appState.serial.imageProcessingConfig.processingMode
-        
-        // Apply model-specific settings if a model is selected
-        if let model = selectedModel {
+
+        if let model = appState.selectedModel {
             processingConfig.blurSize = model.blurSize
             processingConfig.blurAmount = model.blurAmount
             processingConfig.threshold = model.threshold
             processingConfig.primerMaskMode = model.primerMaskMode
         }
-        
-        // Primer mask radius comes from Fine Tuning config
+
         processingConfig.primerMaskRadius = appState.serial.imageProcessingConfig.primerMaskRadius
-        
-        // Process the image
+
         if let processed = appState.imageProcessor.process(image: frame, config: processingConfig) {
             processedImage = processed
         } else {
-            // Fallback to raw frame if processing fails
             processedImage = frame
         }
 
@@ -454,7 +522,7 @@ struct TrainView: View {
     }
 
     private func saveImage() {
-        guard var model = selectedModel,
+        guard var model = appState.selectedModel,
               var headstamp = selectedHeadstamp,
               let image = processedImage ?? appState.camera.currentFrame else { return }
 
@@ -463,11 +531,9 @@ struct TrainView: View {
             if let idx = model.headstamps.firstIndex(where: { $0.id == headstamp.id }) {
                 model.headstamps[idx] = headstamp
                 appState.updateModel(model)
-                selectedModel = model
                 selectedHeadstamp = headstamp
             }
             capturedCount += 1
-            // Track per-headstamp session counts
             sessionCounts[headstamp.name, default: 0] += 1
         }
     }
@@ -480,8 +546,7 @@ struct TrainView: View {
                 let result = try await appState.ml.predict(image: frame)
                 lastPrediction = (result.classification, result.confidence)
 
-                // Auto-select headstamp based on prediction
-                if let model = selectedModel,
+                if let model = appState.selectedModel,
                    let hs = model.headstamps.first(where: { $0.name == result.classification }) {
                     selectedHeadstamp = hs
                 }
@@ -494,14 +559,20 @@ struct TrainView: View {
     private func feedBatch() {
         Task {
             for _ in 0..<feedBatchCount {
-                await appState.serial.feedNext()
-                try? await Task.sleep(for: .milliseconds(500))
+                do {
+                    try await appState.serial.sendAndWaitForDone("xf:0")
+                    let delayMs = appState.serial.config.feedSettleDelay
+                    try? await Task.sleep(for: .milliseconds(delayMs))
+                } catch {
+                    appState.showError(error.localizedDescription)
+                    break
+                }
             }
         }
     }
 
     private func trainModel() {
-        guard var model = selectedModel else { return }
+        guard var model = appState.selectedModel else { return }
         Task {
             let dataURL = appState.storage.getImagesDirectory(for: model)
             let outputURL = appState.storage.getModelDirectory(for: model)
@@ -514,11 +585,88 @@ struct TrainView: View {
                 )
                 model.trainedModelPath = modelURL.path
                 model.lastTrainedDate = Date()
+                model.imageCountAtLastTraining = model.totalImageCount
                 appState.updateModel(model)
-                selectedModel = model
             } catch {
-                appState.showError(error.localizedDescription)
+                appState.ml.trainingStatus = "Error: \(error.localizedDescription)"
             }
+        }
+    }
+}
+
+// MARK: - Flow Layout for Image Count Badges
+
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let result = arrange(proposal: proposal, subviews: subviews)
+        return result.size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let result = arrange(proposal: ProposedViewSize(width: bounds.width, height: bounds.height), subviews: subviews)
+        for (index, position) in result.positions.enumerated() {
+            subviews[index].place(
+                at: CGPoint(x: bounds.minX + position.x, y: bounds.minY + position.y),
+                proposal: ProposedViewSize(subviews[index].sizeThatFits(.unspecified))
+            )
+        }
+    }
+
+    private func arrange(proposal: ProposedViewSize, subviews: Subviews) -> (size: CGSize, positions: [CGPoint]) {
+        let maxWidth = proposal.width ?? .infinity
+        var positions: [CGPoint] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var maxX: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x + size.width > maxWidth && x > 0 {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            positions.append(CGPoint(x: x, y: y))
+            rowHeight = max(rowHeight, size.height)
+            x += size.width + spacing
+            maxX = max(maxX, x)
+        }
+
+        return (CGSize(width: maxX, height: y + rowHeight), positions)
+    }
+}
+
+// MARK: - Raw Preview Overlay
+
+private struct RawPreviewOverlay: View {
+    let frame: CGImage
+    let config: ImageProcessingConfig
+    let detectedCircle: (x: Double, y: Double, radius: Double)?
+
+    var body: some View {
+        GeometryReader { geo in
+            let imageSize = CGSize(width: frame.width, height: frame.height)
+            let previewSize = geo.size
+            let scale = min(previewSize.width / imageSize.width, previewSize.height / imageSize.height)
+            let offsetX = (previewSize.width - imageSize.width * scale) / 2
+            let offsetY = (previewSize.height - imageSize.height * scale) / 2
+
+            let srcX: Double = (config.detectionMode == .automatic && detectedCircle != nil) ? detectedCircle!.x : config.circleX
+            let srcY: Double = (config.detectionMode == .automatic && detectedCircle != nil) ? detectedCircle!.y : config.circleY
+            let srcR: Double = (config.detectionMode == .automatic && detectedCircle != nil) ? detectedCircle!.radius : config.circleRadius
+
+            Image(decorative: frame, scale: 1.0)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Circle()
+                .stroke(Color.green, lineWidth: 2)
+                .frame(width: srcR * scale * 2, height: srcR * scale * 2)
+                .position(x: srcX * scale + offsetX, y: srcY * scale + offsetY)
         }
     }
 }
@@ -528,18 +676,18 @@ struct TrainView: View {
 struct SessionStatsView: View {
     let sessionCounts: [String: Int]
     let totalCount: Int
-    
+
     private var sortedCounts: [(name: String, count: Int)] {
         sessionCounts.map { (name: $0.key, count: $0.value) }
             .sorted { $0.count > $1.count }
     }
-    
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Session Stats")
                 .font(.headline)
                 .foregroundStyle(.primary)
-            
+
             if sessionCounts.isEmpty {
                 Text("No images captured yet")
                     .font(.caption)
@@ -547,7 +695,7 @@ struct SessionStatsView: View {
                     .padding(.vertical, 4)
             } else {
                 Divider()
-                
+
                 ForEach(sortedCounts, id: \.name) { item in
                     HStack {
                         Text(item.name)
@@ -558,9 +706,9 @@ struct SessionStatsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                
+
                 Divider()
-                
+
                 HStack {
                     Text("Total")
                         .font(.headline)
