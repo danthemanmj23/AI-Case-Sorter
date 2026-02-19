@@ -37,21 +37,10 @@ struct AICaseSorterApp: App {
             }
         }
 
-        #if os(macOS)
         Settings {
             SettingsView()
                 .environmentObject(appState)
+                .frame(minWidth: 550, minHeight: 400)
         }
-        #endif
-    }
-}
-
-struct SettingsView: View {
-    var body: some View {
-        TabView {
-            Text("General settings").tabItem { Label("General", systemImage: "gear") }
-            Text("Hardware settings").tabItem { Label("Hardware", systemImage: "cpu") }
-        }
-        .frame(width: 400, height: 250)
     }
 }
