@@ -13,7 +13,6 @@ struct HeadstampModel: Identifiable, Codable, Hashable {
     var processingMode: ProcessingMode
     var primerMaskMode: PrimerMaskMode
     var primerMaskRadius: Int
-    var useDeepLearning: Bool
     var headstamps: [Headstamp]
     var trainedModelPath: String?
     var lastTrainedDate: Date?
@@ -42,7 +41,6 @@ struct HeadstampModel: Identifiable, Codable, Hashable {
         self.processingMode = .color
         self.primerMaskMode = .normal
         self.primerMaskRadius = 35  // Percentage of brass radius (primer is ~30-40%)
-        self.useDeepLearning = true
         self.headstamps = []
         self.createdDate = Date()
         self.blurSize = 30

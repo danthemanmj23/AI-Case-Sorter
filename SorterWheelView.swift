@@ -13,8 +13,6 @@ struct SorterWheelView: View {
     let slotLabels: [Int: String]  // slot -> headstamp name
     let showCameraPreview: Bool
 
-    @State private var chuteAngle: Angle = .degrees(180)
-
     var body: some View {
         GeometryReader { geo in
             let size = min(geo.size.width, geo.size.height)
@@ -34,6 +32,22 @@ struct SorterWheelView: View {
                     .stroke(Color.secondary.opacity(0.15), lineWidth: 1)
                     .frame(width: innerRadius * 2, height: innerRadius * 2)
                     .position(center)
+
+                // Mount gap indicator at 6 o'clock
+                let mountAngle = Angle.degrees(90) // 6 o'clock in SwiftUI coords
+                let mountPoint = CGPoint(
+                    x: center.x + (outerRadius + size * 0.04) * cos(mountAngle.radians),
+                    y: center.y + (outerRadius + size * 0.04) * sin(mountAngle.radians)
+                )
+                VStack(spacing: 1) {
+                    Image(systemName: "mount.fill")
+                        .font(.system(size: max(8, size * 0.025)))
+                        .foregroundStyle(.secondary.opacity(0.5))
+                    Text("MOUNT")
+                        .font(.system(size: max(7, size * 0.02), weight: .medium))
+                        .foregroundStyle(.secondary.opacity(0.5))
+                }
+                .position(mountPoint)
 
                 // Bucket wedges
                 ForEach(0..<slotCount, id: \.self) { slot in
@@ -88,7 +102,7 @@ struct SorterWheelView: View {
                                 .foregroundStyle(.orange)
                         } else {
                             Picker("", selection: slotBinding(for: slot)) {
-                                Text("Slot \(slot)").tag(nil as UUID?)
+                                Text("Bin \(slot)").tag(nil as UUID?)
                                 if let model = appState.selectedModel {
                                     ForEach(availableHeadstamps(for: slot, in: model)) { hs in
                                         Text(hs.name).tag(hs.id as UUID?)
@@ -126,11 +140,12 @@ struct SorterWheelView: View {
                         .position(center)
                 }
 
-                // Chute arm overlay
+                // Chute arm overlay — directly driven by targetSlot
                 ChuteArmShape(length: outerRadius * 0.85)
                     .fill(Color.accentColor.opacity(0.6))
                     .frame(width: size, height: size)
-                    .rotationEffect(chuteAngle)
+                    .rotationEffect(angleForSlot(targetSlot))
+                    .animation(.spring(response: 0.5, dampingFraction: 0.7), value: targetSlot)
                     .position(center)
 
                 // Feed point indicator at 12 o'clock
@@ -142,32 +157,45 @@ struct SorterWheelView: View {
                     Image(systemName: "arrowtriangle.down.fill")
                         .font(.system(size: max(10, size * 0.035)))
                         .foregroundStyle(.blue)
-                    Text("IN")
-                        .font(.system(size: max(8, size * 0.025), weight: .bold))
-                        .foregroundStyle(.blue)
                 }
                 .position(feedPoint)
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        .onChange(of: targetSlot) { _, newSlot in
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.7)) {
-                chuteAngle = angleForSlot(newSlot)
-            }
-        }
-        .onAppear {
-            chuteAngle = angleForSlot(targetSlot)
-        }
     }
 
+    // MARK: - Slot Layout
+    //
+    // Physical hardware layout:
+    //   - 6 o'clock is the mount (no bin)
+    //   - Bin 0 is at 5 o'clock (just clockwise of mount)
+    //   - Bins go counter-clockwise: 1 at ~4 o'clock, 2 at ~3 o'clock, etc.
+    //   - Last bin (slotCount-1) is at 7 o'clock (just counter-clockwise of mount)
+    //
+    // In SwiftUI angles: 0° = 3 o'clock (right), 90° = 6 o'clock (down),
+    // positive = clockwise. So we start bin 0 just before 90° (5 o'clock)
+    // and step counter-clockwise (negative direction).
+
+    /// Angular width of each bin wedge, with a gap reserved for the mount.
     private var slotAngularWidth: Angle {
-        .degrees(360.0 / Double(slotCount)) * 0.9  // 90% fill, 10% gap
+        let totalArc = 360.0 - mountGapDegrees
+        return .degrees((totalArc / Double(slotCount)) * 0.9) // 90% fill, 10% gap
     }
+
+    /// Degrees reserved for the mount gap at 6 o'clock.
+    private let mountGapDegrees: Double = 40.0
 
     func angleForSlot(_ slot: Int) -> Angle {
-        let slotAngle = 360.0 / Double(slotCount)
-        // 90 degrees = bottom (6 o'clock) in SwiftUI's coordinate system where 0 = right (3 o'clock)
-        return .degrees(90 + Double(slot) * slotAngle)
+        // Distribute bins across (360° - gap), centered around the mount gap at 90° (6 o'clock).
+        // Bin 0 starts just clockwise of the gap (5 o'clock side),
+        // bins increase counter-clockwise (toward 7 o'clock and beyond).
+        let usableArc = 360.0 - mountGapDegrees
+        let stepSize = usableArc / Double(slotCount)
+        // 90° is 6 o'clock. Gap centered there. Bin 0 starts half-gap clockwise of 90°.
+        // "Clockwise of 90°" means smaller angle in SwiftUI coords.
+        let bin0Angle = 90.0 - (mountGapDegrees / 2.0) - (stepSize / 2.0)
+        // Counter-clockwise = subtract more angle (going toward 3 o'clock, 2 o'clock, etc.)
+        return .degrees(bin0Angle - Double(slot) * stepSize)
     }
 
     private func bucketFill(for slot: Int) -> Color {

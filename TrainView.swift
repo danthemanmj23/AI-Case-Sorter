@@ -126,8 +126,8 @@ struct TrainView: View {
                             .foregroundStyle(.tertiary)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: 250)
-                        Button("Open Settings") {
-                            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+                        SettingsLink {
+                            Text("Open Settings")
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)

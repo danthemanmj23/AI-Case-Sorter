@@ -16,6 +16,7 @@
 		E70C7A302F47020000C92852 /* SorterWheelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70C7A2F2F47020000C92852 /* SorterWheelView.swift */; };
 		E70C7A322F47020100C92852 /* SorterVisualizationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70C7A312F47020100C92852 /* SorterVisualizationView.swift */; };
 		E70C7A402F47C52100C92852 /* ReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70C7A3F2F47C52100C92852 /* ReviewView.swift */; };
+		E70C7A422F48052800C92852 /* WizardChecklist.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70C7A412F48052800C92852 /* WizardChecklist.swift */; };
 		E7B9FB892F418B9B0037F613 /* RunView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB852F418B9B0037F613 /* RunView.swift */; };
 		E7B9FB8A2F418B9B0037F613 /* SerialManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB862F418B9B0037F613 /* SerialManager.swift */; };
 		E7B9FB8B2F418B9B0037F613 /* StorageManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B9FB872F418B9B0037F613 /* StorageManager.swift */; };
@@ -40,6 +41,7 @@
 		E70C7A2F2F47020000C92852 /* SorterWheelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SorterWheelView.swift; sourceTree = "<group>"; };
 		E70C7A312F47020100C92852 /* SorterVisualizationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SorterVisualizationView.swift; sourceTree = "<group>"; };
 		E70C7A3F2F47C52100C92852 /* ReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewView.swift; sourceTree = "<group>"; };
+		E70C7A412F48052800C92852 /* WizardChecklist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WizardChecklist.swift; sourceTree = "<group>"; };
 		E7B9FB6F2F418B630037F613 /* AI Case Sorter.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "AI Case Sorter.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		E7B9FB7D2F418B9B0037F613 /* AICaseSorterApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AICaseSorterApp.swift; sourceTree = "<group>"; };
 		E7B9FB7E2F418B9B0037F613 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
@@ -100,6 +102,7 @@
 				E70C7A2F2F47020000C92852 /* SorterWheelView.swift */,
 				E70C7A312F47020100C92852 /* SorterVisualizationView.swift */,
 				E70C7A3F2F47C52100C92852 /* ReviewView.swift */,
+				E70C7A412F48052800C92852 /* WizardChecklist.swift */,
 			);
 			sourceTree = "<group>";
 		};
@@ -187,6 +190,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E7B9FB892F418B9B0037F613 /* RunView.swift in Sources */,
+				E70C7A422F48052800C92852 /* WizardChecklist.swift in Sources */,
 				E7B9FB8A2F418B9B0037F613 /* SerialManager.swift in Sources */,
 				E7B9FB8B2F418B9B0037F613 /* StorageManager.swift in Sources */,
 				E70C7A282F4700BB00C92852 /* CameraSettingsTab.swift in Sources */,

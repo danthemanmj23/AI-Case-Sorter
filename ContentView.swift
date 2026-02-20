@@ -41,9 +41,7 @@ struct ContentView: View {
                 VStack(spacing: 0) {
                     Divider()
                     HStack(spacing: 6) {
-                        Button {
-                            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-                        } label: {
+                        SettingsLink {
                             Image(systemName: "gearshape")
                                 .font(.caption)
                         }
@@ -66,6 +64,11 @@ struct ContentView: View {
             }
         } detail: {
             VStack(spacing: 0) {
+                if appState.wizardState.isActive {
+                    WizardChecklistView(wizardState: appState.wizardState)
+                        .environmentObject(appState)
+                }
+
                 switch selectedItem {
                 case .models:
                     ModelsView()
@@ -82,6 +85,12 @@ struct ContentView: View {
                 StatusBarView()
             }
             .background(Color(nsColor: .windowBackgroundColor))
+            .onChange(of: appState.wizardState.navigationRequest) { _, tab in
+                if let tab {
+                    selectedItem = tab
+                    appState.wizardState.navigationRequest = nil
+                }
+            }
         }
         .frame(minWidth: 900, minHeight: 600)
         .alert("Error", isPresented: $appState.showError) {

@@ -17,6 +17,8 @@ class AppState: ObservableObject {
     @Published var models: [HeadstampModel] = []
     @Published var selectedModel: HeadstampModel?
 
+    @Published var wizardState = WizardState()
+
     @Published var errorMessage: String?
     @Published var showError = false
 
@@ -38,6 +40,10 @@ class AppState: ObservableObject {
         }.store(in: &cancellables)
 
         ml.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }.store(in: &cancellables)
+
+        wizardState.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }.store(in: &cancellables)
     }

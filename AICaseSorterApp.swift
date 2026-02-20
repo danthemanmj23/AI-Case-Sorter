@@ -35,12 +35,20 @@ struct AICaseSorterApp: App {
                     Task { await appState.serial.homeAll() }
                 }
             }
+
+            CommandMenu("Tools") {
+                Button("Perfect Model Wizard") {
+                    appState.wizardState.isActive = true
+                }
+                .keyboardShortcut("w", modifiers: [.command, .shift])
+            }
         }
 
         Settings {
             SettingsView()
                 .environmentObject(appState)
-                .frame(minWidth: 550, minHeight: 400)
+                .frame(minWidth: 550, minHeight: 500)
         }
+        .defaultPosition(.center)
     }
 }
