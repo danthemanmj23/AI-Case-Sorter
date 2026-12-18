@@ -3,6 +3,7 @@
 //  AICaseSorter
 //
 
+import SorterKit
 import SwiftUI
 
 struct HardwareSettingsTab: View {
@@ -69,60 +70,49 @@ struct HardwareSettingsTab: View {
                     }
                 }
 
+                Toggle("Reconnect automatically (at launch and when plugged in)", isOn: $appState.serial.config.autoConnect)
+
                 if appState.serial.connectionState.isConnected {
-                    Text("Board: \(appState.serial.boardVersion.rawValue)")
+                    Text("Board: \(appState.serial.boardVersion.rawValue) · Firmware \(appState.serial.firmwareVersion?.raw ?? "unknown")")
                         .foregroundStyle(.secondary)
+                }
+                if let fault = appState.serial.lastFault {
+                    Label(fault, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
                 }
             }
 
             Section("Motor Speeds") {
-                HStack {
-                    Text("Feed Speed:")
-                    Slider(value: Binding(
-                        get: { Double(appState.serial.config.feedSpeed) },
-                        set: { appState.serial.config.feedSpeed = Int($0) }
-                    ), in: 1...100)
-                    .onChange(of: appState.serial.config.feedSpeed) { _, newValue in
-                        Task { await appState.serial.setFeedSpeed(newValue) }
-                    }
-                    Text("\(appState.serial.config.feedSpeed)%").frame(width: 45)
+                BoardSettingSlider(title: "Feed Speed:", key: .feedSpeed, value: \.feedSpeed, range: 1...100, unit: "%")
+                BoardSettingSlider(title: "Sort Speed:", key: .sortSpeed, value: \.sortSpeed, range: 1...100, unit: "%")
+                BoardSettingSlider(title: "Fan Speed:", key: .fan, value: \.fanSpeed, range: 0...100, unit: "%")
+                    .disabled(!appState.serial.supportsFanControl)
+                if !appState.serial.supportsFanControl {
+                    Text("This board's firmware was built without software fan control.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
+            }
 
-                HStack {
-                    Text("Sort Speed:")
-                    Slider(value: Binding(
-                        get: { Double(appState.serial.config.sortSpeed) },
-                        set: { appState.serial.config.sortSpeed = Int($0) }
-                    ), in: 1...100)
-                    .onChange(of: appState.serial.config.sortSpeed) { _, newValue in
-                        Task { await appState.serial.setSortSpeed(newValue) }
-                    }
-                    Text("\(appState.serial.config.sortSpeed)%").frame(width: 45)
-                }
-
-                HStack {
-                    Text("Fan Speed:")
-                    Slider(value: Binding(
-                        get: { Double(appState.serial.config.fanSpeed) },
-                        set: { appState.serial.config.fanSpeed = Int($0) }
-                    ), in: 0...100)
-                    .onChange(of: appState.serial.config.fanSpeed) { _, newValue in
-                        Task { await appState.serial.setFan(newValue) }
-                    }
-                    Text("\(appState.serial.config.fanSpeed)%").frame(width: 45)
-                }
+            Section("Brass Sensor") {
+                Toggle("Brass sensor installed and working", isOn: $appState.serial.config.useBrassSensor)
+                Text(appState.serial.config.useBrassSensor
+                     ? "Runs wait for the sensor to see brass before each feed, and pause when the hopper is empty."
+                     : "Runs force-feed every cycle and stop on their own after 3 empty pockets in a row (needs Automatic detection in Fine Tuning to recognize an empty pocket).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Motor Controls") {
                 HStack(spacing: 16) {
-                    Button("Test Feed") {
+                    Button("Feed One Case") {
                         Task { await appState.serial.testFeed() }
                     }
                     .disabled(!appState.serial.connectionState.isConnected)
 
                     HStack {
-                        Text("Test Slot:")
-                        Stepper("\(testSlot)", value: $testSlot, in: 0...7)
+                        Text("Move arm to bin:")
+                        Stepper("\(testSlot)", value: $testSlot, in: 0...(appState.serial.config.slotCount - 1))
                         Button("Go") {
                             Task { await appState.serial.testSorterSlot(testSlot) }
                         }
@@ -144,9 +134,15 @@ struct HardwareSettingsTab: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear {
+            selectedPortId = appState.serial.rememberedPort()?.id ?? ""
+        }
         .onChange(of: selectedPortId) { _, newValue in
+            // Picking a port connects to it (unless it's already the connected one).
             if !newValue.isEmpty,
-               let port = appState.serial.availablePorts.first(where: { $0.id == newValue }) {
+               let port = appState.serial.availablePorts.first(where: { $0.id == newValue }),
+               appState.serial.connectionState != .connecting,
+               !(appState.serial.connectionState.isConnected && appState.serial.config.portPath == newValue) {
                 Task {
                     try? await appState.serial.connect(to: port)
                 }

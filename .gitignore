@@ -1,0 +1,13 @@
+# Build output
+.build/
+.swiftpm/
+DerivedData/
+build/
+
+# Xcode per-user state
+xcuserdata/
+*.xcuserstate
+
+# macOS / local tool settings
+.DS_Store
+.claude/settings.local.json

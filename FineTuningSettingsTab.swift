@@ -3,10 +3,12 @@
 //  AICaseSorter
 //
 
+import SorterKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct FineTuningSettingsTab: View {
+/// Fine Tuning for legacy (pipeline v1) models — unchanged.
+struct LegacyFineTuningView: View {
     @EnvironmentObject var appState: AppState
     @State private var originalImage: CGImage?
     @State private var processedImage: CGImage?
@@ -260,6 +262,13 @@ struct FineTuningSettingsTab: View {
                         }
                         .buttonStyle(.borderedProminent)
                     }
+                    if let model = appState.selectedModel, model.totalImageCount > 0,
+                       model.processingMode != processingMode || model.primerMaskRadius != primerMaskRadius {
+                        Label("\(model.name) already has \(model.totalImageCount) images captured with \(model.processingMode.rawValue) / primer \(model.primerMaskRadius)%. Changing this means recapturing and retraining.",
+                              systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
                 }
                 .padding()
             }
@@ -340,7 +349,7 @@ struct FineTuningSettingsTab: View {
                 // Processed image
                 VStack(spacing: 4) {
                     HStack {
-                        Text("Processed").font(.caption).foregroundStyle(.secondary)
+                        Text("What the model sees").font(.caption).foregroundStyle(.secondary)
                         Spacer()
                         if processingTime > 0 {
                             Text("\(Int(processingTime)) ms")
@@ -409,13 +418,13 @@ struct FineTuningSettingsTab: View {
         detectionMode = appState.serial.imageProcessingConfig.detectionMode
         cropPadding = appState.serial.imageProcessingConfig.cropPadding
         bgCliff = appState.serial.imageProcessingConfig.bgCliff
-        processingMode = appState.serial.imageProcessingConfig.processingMode
+        processingMode = appState.selectedModel?.processingMode ?? appState.serial.imageProcessingConfig.processingMode
         circleX = appState.serial.imageProcessingConfig.circleX
         circleY = appState.serial.imageProcessingConfig.circleY
         circleRadius = appState.serial.imageProcessingConfig.circleRadius
         brightnessThreshold = appState.serial.imageProcessingConfig.brightnessThreshold
         expectedBrassRadius = appState.serial.imageProcessingConfig.expectedBrassRadius
-        primerMaskRadius = appState.serial.imageProcessingConfig.primerMaskRadius
+        primerMaskRadius = appState.selectedModel?.primerMaskRadius ?? appState.serial.imageProcessingConfig.primerMaskRadius
     }
 
     private func aspectFitSize(_ imageSize: CGSize, in containerSize: CGSize) -> CGSize {
@@ -444,152 +453,38 @@ struct FineTuningSettingsTab: View {
         }
     }
 
+    /// Preview uses the exact pipeline Train and Run use (ImageProcessor), so what
+    /// you see here is what the model sees.
     private func processImage() {
         guard let original = originalImage else {
             processedImage = nil
             return
         }
-
         let startTime = CFAbsoluteTimeGetCurrent()
-
-        var ciImage = CIImage(cgImage: original)
-        var finalExtent = ciImage.extent
-
-        if shouldApplyCircleCrop {
-            let effectiveRadius = circleRadius + Double(cropPadding)
-            let cropRect = CGRect(
-                x: circleX - effectiveRadius,
-                y: Double(original.height) - circleY - effectiveRadius,
-                width: effectiveRadius * 2,
-                height: effectiveRadius * 2
-            )
-            ciImage = ciImage.cropped(to: cropRect)
-            finalExtent = ciImage.extent
+        var rig = appState.serial.imageProcessingConfig
+        rig.detectionMode = detectionMode
+        rig.cropPadding = cropPadding
+        rig.bgCliff = bgCliff
+        rig.brightnessThreshold = brightnessThreshold
+        rig.expectedBrassRadius = expectedBrassRadius
+        var config = ImageProcessor.ProcessingConfig.from(
+            imageConfig: rig, processing: previewProcessing,
+            circle: shouldApplyCircleCrop ? (circleX, circleY, circleRadius) : nil)
+        if !shouldApplyCircleCrop {
+            config.circleX = Double(original.width) / 2
+            config.circleY = Double(original.height) / 2
+            config.circleRadius = Double(min(original.width, original.height)) / 2
         }
-
-        var outputImage = ciImage
-
-        switch processingMode {
-        case .color:
-            outputImage = ciImage
-
-        case .grayscaleBlur:
-            if let grayscaleFilter = CIFilter(name: "CIColorControls") {
-                grayscaleFilter.setValue(outputImage, forKey: kCIInputImageKey)
-                grayscaleFilter.setValue(0.0, forKey: kCIInputSaturationKey)
-                if let result = grayscaleFilter.outputImage {
-                    outputImage = result
-                }
-            }
-            if let blurFilter = CIFilter(name: "CIGaussianBlur") {
-                blurFilter.setValue(outputImage, forKey: kCIInputImageKey)
-                blurFilter.setValue(scanSensitivity, forKey: kCIInputRadiusKey)
-                if let result = blurFilter.outputImage {
-                    outputImage = result.cropped(to: finalExtent)
-                }
-            }
-
-        case .blackAndWhite:
-            if let grayscaleFilter = CIFilter(name: "CIColorControls") {
-                grayscaleFilter.setValue(outputImage, forKey: kCIInputImageKey)
-                grayscaleFilter.setValue(0.0, forKey: kCIInputSaturationKey)
-                if let result = grayscaleFilter.outputImage {
-                    outputImage = result
-                }
-            }
-            let threshold = Double(bgCliff) / 255.0
-            if let thresholdFilter = CIFilter(name: "CIColorMatrix") {
-                thresholdFilter.setValue(outputImage, forKey: kCIInputImageKey)
-                thresholdFilter.setValue(CIVector(x: 10, y: 0, z: 0, w: 0), forKey: "inputRVector")
-                thresholdFilter.setValue(CIVector(x: 0, y: 10, z: 0, w: 0), forKey: "inputGVector")
-                thresholdFilter.setValue(CIVector(x: 0, y: 0, z: 10, w: 0), forKey: "inputBVector")
-                thresholdFilter.setValue(CIVector(x: -threshold * 10 + 0.5, y: -threshold * 10 + 0.5, z: -threshold * 10 + 0.5, w: 0), forKey: "inputBiasVector")
-                if let result = thresholdFilter.outputImage {
-                    outputImage = result
-                }
-            }
-
-        case .edgesOnly:
-            if let grayscaleFilter = CIFilter(name: "CIColorControls") {
-                grayscaleFilter.setValue(outputImage, forKey: kCIInputImageKey)
-                grayscaleFilter.setValue(0.0, forKey: kCIInputSaturationKey)
-                if let result = grayscaleFilter.outputImage {
-                    outputImage = result
-                }
-            }
-            if let edgeFilter = CIFilter(name: "CIEdges") {
-                edgeFilter.setValue(outputImage, forKey: kCIInputImageKey)
-                edgeFilter.setValue(scanSensitivity * 2, forKey: kCIInputIntensityKey)
-                if let result = edgeFilter.outputImage {
-                    outputImage = result
-                }
-            }
-        }
-
-        if shouldApplyCircleCrop {
-            outputImage = applyCircularMask(to: outputImage)
-        }
-
-        outputImage = applyPrimerMaskPreview(to: outputImage)
-
-        let context = CIContext()
-        if let cgOutput = context.createCGImage(outputImage, from: outputImage.extent) {
-            processedImage = cgOutput
-        }
-
+        processedImage = appState.imageProcessor.process(image: original, config: config)
         processingTime = (CFAbsoluteTimeGetCurrent() - startTime) * 1000
     }
 
-    private func applyCircularMask(to image: CIImage) -> CIImage {
-        let extent = image.extent
-        let centerX = extent.midX
-        let centerY = extent.midY
-        let radius = min(extent.width, extent.height) / 2
-
-        guard let radialGradient = CIFilter(name: "CIRadialGradient") else { return image }
-        radialGradient.setValue(CIVector(x: centerX, y: centerY), forKey: "inputCenter")
-        radialGradient.setValue(radius - 1, forKey: "inputRadius0")
-        radialGradient.setValue(radius, forKey: "inputRadius1")
-        radialGradient.setValue(CIColor.white, forKey: "inputColor0")
-        radialGradient.setValue(CIColor.black, forKey: "inputColor1")
-
-        guard let gradientImage = radialGradient.outputImage?.cropped(to: extent) else { return image }
-
-        let blackBackground = CIImage(color: .black).cropped(to: extent)
-
-        guard let blendFilter = CIFilter(name: "CIBlendWithMask") else { return image }
-        blendFilter.setValue(image, forKey: kCIInputImageKey)
-        blendFilter.setValue(blackBackground, forKey: kCIInputBackgroundImageKey)
-        blendFilter.setValue(gradientImage, forKey: kCIInputMaskImageKey)
-
-        return blendFilter.outputImage ?? image
-    }
-
-    private func applyPrimerMaskPreview(to image: CIImage) -> CIImage {
-        let extent = image.extent
-        let centerX = extent.midX
-        let centerY = extent.midY
-        let imageRadius = min(extent.width, extent.height) / 2
-
-        let primerRadius = imageRadius * Double(primerMaskRadius) / 100.0
-
-        guard let radialGradient = CIFilter(name: "CIRadialGradient") else { return image }
-        radialGradient.setValue(CIVector(x: centerX, y: centerY), forKey: "inputCenter")
-        radialGradient.setValue(primerRadius - 2, forKey: "inputRadius0")
-        radialGradient.setValue(primerRadius, forKey: "inputRadius1")
-        radialGradient.setValue(CIColor.black, forKey: "inputColor0")
-        radialGradient.setValue(CIColor.white, forKey: "inputColor1")
-
-        guard let gradientImage = radialGradient.outputImage?.cropped(to: extent) else { return image }
-
-        let blackBackground = CIImage(color: .black).cropped(to: extent)
-
-        guard let blend = CIFilter(name: "CIBlendWithMask") else { return image }
-        blend.setValue(image, forKey: kCIInputImageKey)
-        blend.setValue(blackBackground, forKey: kCIInputBackgroundImageKey)
-        blend.setValue(gradientImage, forKey: kCIInputMaskImageKey)
-
-        return blend.outputImage ?? image
+    /// The selected model's processing settings with this tab's edits applied.
+    private var previewProcessing: ProcessingSettings {
+        var p = appState.selectedModel?.processing ?? ProcessingSettings()
+        p.processingMode = processingMode
+        p.primerMaskRadius = primerMaskRadius
+        return p
     }
 
     private func detectCircle(in image: CGImage) {
@@ -622,13 +517,19 @@ struct FineTuningSettingsTab: View {
         appState.serial.imageProcessingConfig.detectionMode = detectionMode
         appState.serial.imageProcessingConfig.cropPadding = cropPadding
         appState.serial.imageProcessingConfig.bgCliff = bgCliff
-        appState.serial.imageProcessingConfig.processingMode = processingMode
         appState.serial.imageProcessingConfig.circleX = circleX
         appState.serial.imageProcessingConfig.circleY = circleY
         appState.serial.imageProcessingConfig.circleRadius = circleRadius
         appState.serial.imageProcessingConfig.brightnessThreshold = brightnessThreshold
         appState.serial.imageProcessingConfig.expectedBrassRadius = expectedBrassRadius
-        appState.serial.imageProcessingConfig.primerMaskRadius = primerMaskRadius
         appState.saveImageProcessingConfig()
+        // Processing mode and primer mask belong to the selected model: its images
+        // must all be captured with the same settings it is classified with.
+        if var model = appState.selectedModel,
+           model.processingMode != processingMode || model.primerMaskRadius != primerMaskRadius {
+            model.processingMode = processingMode
+            model.primerMaskRadius = primerMaskRadius
+            appState.updateModel(model)
+        }
     }
 }

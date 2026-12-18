@@ -3,6 +3,7 @@
 //  AICaseSorter
 //
 
+import SorterKit
 import SwiftUI
 
 struct RunView: View {

@@ -3,38 +3,37 @@
 //  AICaseSorter
 //
 
+import SorterKit
 import SwiftUI
 
 struct TrainView: View {
     @EnvironmentObject var appState: AppState
     @State private var selectedHeadstamp: Headstamp?
-    @State private var capturedCount = 0
-    @State private var sessionCounts: [String: Int] = [:]
+    /// Session counts survive relaunches until you reset them (right-click the Session badge).
+    @AppStorage("trainSessionCounts") private var sessionJSON = "{}"
     @State private var showSessionStats = false
     @State private var newHeadstampName = ""
-    @State private var showTraining = false
-    @State private var trainConfig = TrainConfig()
     @State private var lastPrediction: (String, Double)?
     @State private var processedImage: CGImage?
     @State private var feedBatchCount = 10
     @State private var detectedCircle: (x: Double, y: Double, radius: Double)?
+    @State private var noCaseDetected = false
+    @State private var lastRawFrame: CGImage?
+    /// v2: the analyzed capture behind `processedImage`.
+    @State private var lastCapture: CaseCapture?
+    @AppStorage("trainShowFullFrame") private var showFullFrame = false
+    @State private var captureNote: String?
+    @State private var isPredicting = false
+    /// Recent saves (newest last) so a too-quick Save & Next can be relabeled or undone.
+    @State private var recentSaves: [(url: URL, headstampID: UUID, name: String)] = []
+    @State private var isBusy = false
 
     var body: some View {
         VStack(spacing: 0) {
             // Top model bar — full width
             HStack(spacing: 12) {
-                Text("Model:")
-                    .foregroundStyle(.secondary)
-                Picker("", selection: $appState.selectedModel) {
-                    Text("Choose...").tag(nil as HeadstampModel?)
-                    ForEach(appState.models) { m in
-                        Text(m.name).tag(m as HeadstampModel?)
-                    }
-                }
-                .frame(maxWidth: 250)
-                .labelsHidden()
-
                 if let m = appState.selectedModel {
+                    Text(m.name).fontWeight(.semibold)
                     Text("\(m.headstamps.count) headstamps, \(m.totalImageCount) images")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -56,21 +55,26 @@ struct TrainView: View {
             HStack(spacing: 0) {
                 // Left side — fills remaining space
                 if appState.camera.isCapturing {
-                    VStack(spacing: 0) {
-                        // Raw Camera Preview
+                    HStack(spacing: 0) {
+                        // Camera, zoomed to the case
                         VStack(spacing: 4) {
-                            Text("Raw")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.leading, 8)
-                                .padding(.top, 4)
+                            HStack {
+                                Text("Camera")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Toggle("Full frame", isOn: $showFullFrame)
+                                    .toggleStyle(.checkbox)
+                                    .controlSize(.small)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.top, 4)
 
                             if let frame = appState.camera.currentFrame {
-                                RawPreviewOverlay(
+                                CaseCameraView(
                                     frame: frame,
-                                    config: appState.serial.imageProcessingConfig,
-                                    detectedCircle: detectedCircle
+                                    circle: liveCircle,
+                                    zoomToCase: !showFullFrame
                                 )
                             } else {
                                 RoundedRectangle(cornerRadius: 8)
@@ -81,14 +85,14 @@ struct TrainView: View {
                                     }
                             }
                         }
-                        .frame(maxHeight: .infinity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color.black)
 
                         Divider()
 
-                        // Processed Image Preview
+                        // What the model sees
                         VStack(spacing: 4) {
-                            Text("Processed")
+                            Text("What the model sees")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -99,6 +103,23 @@ struct TrainView: View {
                                 Image(decorative: img, scale: 1.0)
                                     .resizable()
                                     .aspectRatio(contentMode: .fit)
+                                    .overlay(alignment: .bottom) {
+                                        if let note = captureNote {
+                                            Label(note, systemImage: "exclamationmark.triangle.fill")
+                                                .font(.caption)
+                                                .padding(6)
+                                                .background(.orange.opacity(0.85), in: RoundedRectangle(cornerRadius: 6))
+                                                .foregroundStyle(.white)
+                                                .padding(8)
+                                        }
+                                    }
+                            } else if noCaseDetected {
+                                RoundedRectangle(cornerRadius: 8)
+                                    .fill(Color.orange.opacity(0.15))
+                                    .overlay {
+                                        Text("No case detected — check the pocket, or the detection in Setup")
+                                            .foregroundStyle(.orange)
+                                    }
                             } else {
                                 RoundedRectangle(cornerRadius: 8)
                                     .fill(Color.gray.opacity(0.2))
@@ -108,7 +129,7 @@ struct TrainView: View {
                                     }
                             }
                         }
-                        .frame(maxHeight: .infinity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color.black)
                     }
                 } else {
@@ -121,14 +142,12 @@ struct TrainView: View {
                         Text("Connect Camera to Preview")
                             .font(.title3)
                             .foregroundStyle(.secondary)
-                        Text("Use Settings to activate your camera.")
+                        Text("Start the camera in Setup.")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: 250)
-                        SettingsLink {
-                            Text("Open Settings")
-                        }
+                        Button("Go to Setup") { appState.navigation = .setup }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                         Spacer()
@@ -141,20 +160,20 @@ struct TrainView: View {
                 // Right side — Controls (inspector sidebar)
                 ScrollView {
                     VStack(spacing: 12) {
-                        // Classification
+                        // Label: which headstamp the case under the camera is
                         GroupBox {
                             VStack(alignment: .leading, spacing: 8) {
                                 Picker("Headstamp", selection: $selectedHeadstamp) {
-                                    Text("Select...").tag(nil as Headstamp?)
+                                    Text("Choose a headstamp…").tag(nil as Headstamp?)
                                     if let m = appState.selectedModel {
                                         ForEach(m.headstamps.sorted(by: { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending })) { hs in
-                                            Text("\(hs.name) (\(hs.imageCount))").tag(hs as Headstamp?)
+                                            Text("\(hs.name) (\(hs.imageCount))\(hs.imageCount >= Self.readyCount ? " ✓" : "")").tag(hs as Headstamp?)
                                         }
                                     }
                                 }
                                 .labelsHidden()
 
-                                TextField("New headstamp name", text: $newHeadstampName)
+                                TextField("…or type a new headstamp name", text: $newHeadstampName)
                                     .textFieldStyle(.roundedBorder)
                                     .controlSize(.small)
                                     .onSubmit {
@@ -162,43 +181,41 @@ struct TrainView: View {
                                     }
 
                                 if !newHeadstampName.isEmpty {
-                                    Text("Will create '\(newHeadstampName)' and save to it")
-                                        .font(.caption2)
-                                        .foregroundStyle(.orange)
+                                    if let model = appState.selectedModel,
+                                       let existing = Self.existingHeadstamp(matching: newHeadstampName, in: model) {
+                                        Text("Will save to existing '\(existing.name)'")
+                                            .font(.caption2)
+                                            .foregroundStyle(.blue)
+                                    } else {
+                                        Text("Will create '\(newHeadstampName.trimmingCharacters(in: .whitespaces))' and save to it")
+                                            .font(.caption2)
+                                            .foregroundStyle(.orange)
+                                    }
+                                }
+
+                                if isPredicting {
+                                    HStack(spacing: 6) {
+                                        ProgressView().controlSize(.small)
+                                        Text("Model is guessing…").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                } else if let (classification, confidence) = lastPrediction {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "sparkles").foregroundStyle(.blue)
+                                        Text("Model's guess: \(classification)").font(.caption)
+                                        Spacer()
+                                        Text("\(Int(confidence * 100))%")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(confidence >= 0.5 ? .blue : .orange)
+                                    }
+                                    .help("Pre-selected above — check it, then Save & Next")
                                 }
                             }
                         } label: {
-                            Label("Classification", systemImage: "tag")
+                            Label("Label", systemImage: "tag")
                                 .font(.subheadline.weight(.medium))
                         }
 
-                        // Prediction
-                        GroupBox {
-                            HStack(spacing: 8) {
-                                if let (classification, confidence) = lastPrediction {
-                                    Text(classification)
-                                        .font(.system(.body, design: .rounded, weight: .semibold))
-                                    Spacer()
-                                    Text("\(Int(confidence * 100))%")
-                                        .font(.system(.body, design: .rounded, weight: .bold))
-                                        .foregroundStyle(confidence >= 0.5 ? .green : .orange)
-                                } else {
-                                    Text("—")
-                                        .foregroundStyle(.tertiary)
-                                    Spacer()
-                                }
-                                Button("Predict") {
-                                    runPrediction()
-                                }
-                                .controlSize(.small)
-                                .disabled(!canPredict)
-                            }
-                        } label: {
-                            Label("Prediction", systemImage: "sparkle.magnifyingglass")
-                                .font(.subheadline.weight(.medium))
-                        }
-
-                        // Actions
+                        // Capture actions
                         GroupBox {
                             VStack(spacing: 8) {
                                 HStack(spacing: 8) {
@@ -212,6 +229,14 @@ struct TrainView: View {
                                     .controlSize(.regular)
                                     .disabled(!canSave)
                                     .keyboardShortcut(.return, modifiers: [])
+                                    .help("Save this photo under the chosen headstamp and feed the next case (⏎)")
+                                    .background {
+                                        // ⌘Z undoes the last save even when the strip isn't focused.
+                                        Button("") { undoLastSave() }
+                                            .keyboardShortcut("z", modifiers: .command)
+                                            .opacity(0)
+                                            .disabled(recentSaves.isEmpty)
+                                    }
 
                                     Button {
                                         skip()
@@ -221,19 +246,56 @@ struct TrainView: View {
                                     .buttonStyle(.bordered)
                                     .controlSize(.regular)
                                     .disabled(!appState.serial.connectionState.isConnected)
+                                    .help("Don't save; feed the next case (to the catch-all)")
                                 }
 
-                                HStack(spacing: 6) {
-                                    Text("Feed Batch:")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    Stepper("\(feedBatchCount)", value: $feedBatchCount, in: 1...100)
-                                        .controlSize(.small)
-                                    Button("Go") {
-                                        feedBatch()
+                                HStack(spacing: 8) {
+                                    Button {
+                                        Task { await captureImage() }
+                                    } label: {
+                                        Label("Re-capture", systemImage: "camera.rotate")
                                     }
                                     .controlSize(.small)
-                                    .disabled(!appState.serial.connectionState.isConnected)
+                                    .disabled(!appState.camera.isCapturing || isBusy)
+                                    .help("Take the photo again without feeding")
+
+                                    Spacer()
+
+                                    Menu {
+                                        ForEach([5, 10, 25, 50], id: \.self) { n in
+                                            Button("Feed \(n) cases") { feedBatch(n) }
+                                        }
+                                    } label: {
+                                        Label("Feed several", systemImage: "forward.end.alt")
+                                    }
+                                    .menuStyle(.borderlessButton)
+                                    .fixedSize()
+                                    .controlSize(.small)
+                                    .disabled(!appState.serial.connectionState.isConnected || isBusy)
+                                    .help("Feed cases to the catch-all without photographing them")
+                                }
+
+                                if let last = recentSaves.last {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "checkmark.circle").foregroundStyle(.blue)
+                                        Text("Saved to \(last.name)").font(.caption).lineLimit(1)
+                                        Spacer()
+                                        Menu("Change label") {
+                                            if let model = appState.selectedModel {
+                                                ForEach(model.headstamps.filter { $0.id != last.headstampID }
+                                                    .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { hs in
+                                                    Button(hs.name) { relabelLastSave(to: hs) }
+                                                }
+                                            }
+                                        }
+                                        .menuStyle(.borderlessButton)
+                                        .fixedSize()
+                                        .controlSize(.small)
+                                        .help("The last photo was saved under the wrong headstamp — move it")
+                                        Button("Undo") { undoLastSave() }
+                                            .controlSize(.small)
+                                            .help("Remove the last saved photo (it goes to the Trash) — ⌘Z")
+                                    }
                                 }
 
                                 if appState.serial.waitingForBrass {
@@ -243,91 +305,16 @@ struct TrainView: View {
                                 }
                             }
                         } label: {
-                            Label("Actions", systemImage: "bolt.fill")
+                            Label("Capture", systemImage: "camera")
                                 .font(.subheadline.weight(.medium))
                         }
 
                         // Image Counts
                         if let model = appState.selectedModel, !model.headstamps.isEmpty {
-                            GroupBox {
-                                FlowLayout(spacing: 6) {
-                                    ForEach(model.headstamps.sorted(by: { $0.imageCount > $1.imageCount })) { hs in
-                                        HStack(spacing: 4) {
-                                            Text(hs.name)
-                                                .fontWeight(selectedHeadstamp?.id == hs.id ? .bold : .regular)
-                                            Text("\(hs.imageCount)")
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        .font(.caption)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(
-                                            selectedHeadstamp?.id == hs.id
-                                                ? Color.accentColor.opacity(0.15)
-                                                : Color.secondary.opacity(0.08),
-                                            in: Capsule()
-                                        )
-                                        .onTapGesture {
-                                            selectedHeadstamp = hs
-                                        }
-                                    }
-                                }
-                            } label: {
-                                Label("Image Counts", systemImage: "photo.stack")
-                                    .font(.subheadline.weight(.medium))
-                            }
+                            HeadstampCountsBox(model: model, selectedID: selectedHeadstamp?.id) { selectedHeadstamp = $0 }
                         }
 
-                        // Training
-                        if let m = appState.selectedModel, m.isTrained, m.hasUntrainedImages {
-                            HStack(spacing: 8) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.orange)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("\(m.untrainedImageCount) new images since last training")
-                                        .font(.caption)
-                                        .fontWeight(.medium)
-                                    Text("Retrain to improve model accuracy")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                            }
-                            .padding(8)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .fill(Color.orange.opacity(0.1))
-                                    .strokeBorder(Color.orange.opacity(0.3), lineWidth: 1)
-                            )
-                        }
-
-                        GroupBox {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Button {
-                                    showTraining = true
-                                    trainModel()
-                                } label: {
-                                    Label("Train Model", systemImage: "brain")
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.regular)
-                                .disabled(appState.selectedModel == nil || (appState.selectedModel?.totalImageCount ?? 0) < 10)
-
-                                if let m = appState.selectedModel {
-                                    if m.totalImageCount < 10 {
-                                        Text("Need at least 10 images")
-                                            .font(.caption).foregroundStyle(.orange)
-                                    } else if m.isTrained {
-                                        Text("Last trained: \(m.lastTrainedDate?.formatted(date: .abbreviated, time: .shortened) ?? "Unknown")")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        } label: {
-                            Label("Training", systemImage: "cpu")
-                                .font(.subheadline.weight(.medium))
-                        }
+                        TrainingBox()
                     }
                     .padding(12)
                 }
@@ -338,100 +325,146 @@ struct TrainView: View {
 
             // Bottom options bar
             HStack(spacing: 20) {
-                Toggle("Skip Prediction", isOn: $trainConfig.skipPrediction)
+                Toggle("Pre-select the model's guess", isOn: Binding(
+                    get: { !appState.trainConfig.skipPrediction },
+                    set: { appState.trainConfig.skipPrediction = !$0 }))
                     .toggleStyle(.checkbox)
+                    .help("After each capture, select the trained model's guess so you only confirm or correct it")
 
-                Toggle("Sort While Training", isOn: $trainConfig.sortWhileTraining)
+                Toggle("Sort While Training", isOn: $appState.trainConfig.sortWhileTraining)
                     .toggleStyle(.checkbox)
-
-                HStack(spacing: 4) {
-                    Text("Settle:")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Stepper(
-                        "\(appState.serial.config.feedSettleDelay)ms",
-                        value: $appState.serial.config.feedSettleDelay,
-                        in: 100...2000,
-                        step: 50
-                    )
-                }
+                    .help("Save & Next sends each case to its headstamp's bin (one feed later). Skip and Feed go to the catch-all.")
 
                 Spacer()
 
-                Text("Session: \(capturedCount) captured")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(Color.secondary.opacity(0.1))
-                    )
-                    .onHover { hovering in
-                        showSessionStats = hovering
-                    }
-                    .popover(isPresented: $showSessionStats, arrowEdge: .top) {
+                Button {
+                    showSessionStats.toggle()
+                } label: {
+                    Text("Session: \(capturedCount) captured")
+                        .font(.caption)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .popover(isPresented: $showSessionStats, arrowEdge: .top) {
+                    VStack(alignment: .leading, spacing: 8) {
                         SessionStatsView(sessionCounts: sessionCounts, totalCount: capturedCount)
+                        Button("Reset Session") { sessionJSON = "{}"; showSessionStats = false }
+                            .disabled(capturedCount == 0)
                     }
+                    .padding(.bottom, 8)
+                }
+                .help("Photos saved this session (kept across relaunches). Click for the breakdown or to reset.")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .background(.bar)
         }
         .navigationTitle("Train")
-        .sheet(isPresented: $showTraining) {
-            VStack(spacing: 20) {
-                Text("Training").font(.headline)
-                if appState.ml.isTraining {
-                    ProgressView()
-                        .controlSize(.large)
-                    Text(appState.ml.trainingStatus)
-                        .foregroundStyle(.secondary)
-                } else {
-                    if appState.ml.trainingStatus == "Complete!" {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.largeTitle)
-                            .foregroundStyle(.green)
-                    }
-                    Text(appState.ml.trainingStatus)
-                        .foregroundStyle(.secondary)
-                    Button("Done") { showTraining = false }
-                        .buttonStyle(.borderedProminent)
-                }
-            }
-            .padding()
-            .frame(width: 350, height: 200)
-        }
-        .onChange(of: appState.selectedModel) { _, newModel in
-            if let m = newModel, let path = m.trainedModelPath {
-                try? appState.ml.loadModel(from: URL(fileURLWithPath: path))
-            }
+        .onAppear { appState.processedPreview.start(appState) }
+        .onDisappear { appState.processedPreview.stop() }
+        .onChange(of: appState.selectedModel) { _, _ in
             selectedHeadstamp = nil
+            processedImage = nil
+            noCaseDetected = false
         }
     }
 
-    private var canCapture: Bool {
-        appState.camera.currentFrame != nil
+    private func rememberSave(_ url: URL, _ headstamp: Headstamp) {
+        recentSaves.append((url, headstamp.id, headstamp.name))
+        if recentSaves.count > 20 { recentSaves.removeFirst(recentSaves.count - 20) }
     }
 
-    private var canPredict: Bool {
-        appState.ml.isModelLoaded && appState.camera.currentFrame != nil
+    /// Moves the most recent saved photo to the Trash and recounts.
+    private func undoLastSave() {
+        guard let last = recentSaves.popLast(), let model = appState.selectedModel else { return }
+        try? FileManager.default.trashItem(at: last.url, resultingItemURL: nil)
+        appState.updateModel(appState.storage.reconcileImageCounts(model))
+        adjustSession(last.name, by: -1)
+    }
+
+    /// Moves the most recent saved photo to a different headstamp and recounts.
+    private func relabelLastSave(to target: Headstamp) {
+        guard let last = recentSaves.last, let model = appState.selectedModel,
+              let newURL = appState.storage.moveImage(at: last.url, toHeadstamp: target, in: model) else { return }
+        recentSaves.removeLast()
+        recentSaves.append((newURL, target.id, target.name))
+        appState.updateModel(appState.storage.reconcileImageCounts(model))
+        adjustSession(last.name, by: -1)
+        adjustSession(target.name, by: 1)
+    }
+
+    private func adjustSession(_ name: String, by delta: Int) {
+        var counts = sessionCounts
+        counts[name] = max(0, (counts[name] ?? 0) + delta)
+        if counts[name] == 0 { counts.removeValue(forKey: name) }
+        if let data = try? JSONEncoder().encode(counts), let json = String(data: data, encoding: .utf8) { sessionJSON = json }
+    }
+
+    /// Matches a typed name to an existing headstamp ignoring case, spaces and punctuation, so
+    /// "gfl 223", "GFL223" and "G.F.L 223" are the same headstamp (duplicates confuse training).
+    static func existingHeadstamp(matching name: String, in model: HeadstampModel) -> Headstamp? {
+        func key(_ s: String) -> String { String(s.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }) }
+        let k = key(name)
+        guard !k.isEmpty else { return nil }
+        return model.headstamps.first { key($0.name) == k }
+    }
+
+    /// Photos per headstamp considered "ready"; under `MLManager.minimumImages` is unreliable.
+    static let readyCount = 25
+
+    static func readinessColor(_ count: Int) -> Color {
+        if count >= readyCount { return .blue }
+        if count < MLManager.minimumImages { return .orange }
+        return .secondary
+    }
+
+    static func readinessHelp(_ count: Int) -> String {
+        if count >= readyCount { return "Ready (\(count) photos). More still helps, especially for look-alikes." }
+        if count < MLManager.minimumImages { return "\(count) photos — needs at least \(MLManager.minimumImages), ideally \(readyCount)+." }
+        return "\(count) photos — usable; \(readyCount)+ is better."
+    }
+
+    private var sessionCounts: [String: Int] {
+        (try? JSONDecoder().decode([String: Int].self, from: Data(sessionJSON.utf8))) ?? [:]
+    }
+
+    private var capturedCount: Int { sessionCounts.values.reduce(0, +) }
+
+    private func bumpSession(_ name: String) {
+        var counts = sessionCounts
+        counts[name, default: 0] += 1
+        if let data = try? JSONEncoder().encode(counts), let json = String(data: data, encoding: .utf8) {
+            sessionJSON = json
+        }
+    }
+
+    /// The rim to show on the camera: live detection when available, else the last capture's.
+    private var liveCircle: (x: Double, y: Double, radius: Double)? {
+        if let c = appState.processedPreview.circle {
+            return (c.midX, c.midY, c.width / 2)
+        }
+        return detectedCircle
     }
 
     private var canSave: Bool {
-        appState.selectedModel != nil && (selectedHeadstamp != nil || !newHeadstampName.isEmpty)
+        // Held while the model's guess is still arriving, so a quick click can't save the photo
+        // under the previous headstamp.
+        appState.selectedModel != nil && !isPredicting && (selectedHeadstamp != nil || !newHeadstampName.isEmpty)
     }
 
-    private func feedAndCapture() async {
+    /// Feeds the next case. `slot` is where the case currently under the camera should go:
+    /// the firmware queues it, so that case drops into `slot` on the following feed.
+    private func feedAndCapture(slot: Int = 0) async {
+        guard !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
         do {
-            try await appState.serial.sendAndWaitForDone("xf:0")
-            let delayMs = appState.serial.config.feedSettleDelay
-            try? await Task.sleep(for: .milliseconds(delayMs))
+            try await appState.serial.send(.forceFeed(slot))
         } catch {
             appState.showError(error.localizedDescription)
             return
         }
-        captureImage()
+        await captureImage(after: .now)
     }
 
     private func saveAndNext() {
@@ -439,7 +472,7 @@ struct TrainView: View {
 
         if !newHeadstampName.isEmpty {
             let trimmedName = newHeadstampName.trimmingCharacters(in: .whitespaces)
-            if let existingHs = model.headstamps.first(where: { $0.name.lowercased() == trimmedName.lowercased() }) {
+            if let existingHs = Self.existingHeadstamp(matching: trimmedName, in: model) {
                 selectedHeadstamp = existingHs
             } else {
                 let newHs = Headstamp(name: trimmedName, modelId: model.id)
@@ -450,10 +483,20 @@ struct TrainView: View {
             newHeadstampName = ""
         }
 
+        // Bin for the case being saved (Sort While Training), else the catch-all.
+        let slot: Int
+        if appState.trainConfig.sortWhileTraining,
+           let assigned = selectedHeadstamp?.slotAssignment,
+           assigned > 0, assigned < appState.serial.config.slotCount {
+            slot = assigned
+        } else {
+            slot = 0
+        }
+
         saveImage()
 
         Task {
-            await feedAndCapture()
+            await feedAndCapture(slot: slot)
         }
     }
 
@@ -463,85 +506,133 @@ struct TrainView: View {
         }
     }
 
-    private func captureImage() {
-        guard let frame = appState.camera.currentFrame else { return }
-
-        var circleX = appState.serial.imageProcessingConfig.circleX
-        var circleY = appState.serial.imageProcessingConfig.circleY
-        var circleRadius = appState.serial.imageProcessingConfig.circleRadius
-
-        let detectionMode = appState.serial.imageProcessingConfig.detectionMode
-
-        if detectionMode == .automatic {
-            let detectionConfig = ImageProcessor.DetectionConfig.from(
-                imageConfig: appState.serial.imageProcessingConfig
-            )
-            if let detected = appState.imageProcessor.detectBrassCircle(in: frame, config: detectionConfig) {
-                circleX = detected.x
-                circleY = detected.y
-                circleRadius = detected.radius
-                detectedCircle = detected
-            }
+    /// Takes a frame captured after `instant` (+ settle delay) and runs it through the
+    /// same pipeline the sorter uses. Nothing is shown (or saveable) if no case is found.
+    private func captureImage(after instant: ContinuousClock.Instant = .now) async {
+        guard let model = appState.selectedModel else { return }
+        let settle = Duration.milliseconds(appState.serial.config.feedSettleDelay)
+        if model.isV2 {
+            // Straight to the burst (no separate single-frame wait first).
+            await captureV2(after: instant + settle, model: model)
+            return
         }
-
-        let imageWidth = Double(frame.width)
-        let imageHeight = Double(frame.height)
-        if circleX - circleRadius < 0 || circleX + circleRadius > imageWidth ||
-           circleY - circleRadius < 0 || circleY + circleRadius > imageHeight {
-            circleX = imageWidth / 2
-            circleY = imageHeight / 2
-            circleRadius = min(imageWidth, imageHeight) / 3
-            detectedCircle = (x: circleX, y: circleY, radius: circleRadius)
+        let frame: CGImage
+        do {
+            frame = try await appState.camera.frames.frame(after: instant + settle)
+        } catch {
+            appState.showError(error.localizedDescription)
+            return
         }
+        lastRawFrame = frame
+        let rig = appState.serial.imageProcessingConfig
+        let processing = model.processing
+        let processor = appState.imageProcessor
+        let prepared = await Task.detached(priority: .userInitiated) {
+            processor.prepareCase(from: frame, rig: rig, processing: processing)
+        }.value
 
-        var processingConfig = ImageProcessor.ProcessingConfig()
-        processingConfig.circleX = circleX
-        processingConfig.circleY = circleY
-        processingConfig.circleRadius = circleRadius
-        processingConfig.cropPadding = appState.serial.imageProcessingConfig.cropPadding
-        processingConfig.processingMode = appState.serial.imageProcessingConfig.processingMode
+        processedImage = prepared?.image
+        detectedCircle = prepared?.circle
+        noCaseDetected = prepared == nil
+        lastPrediction = nil
 
-        if let model = appState.selectedModel {
-            processingConfig.blurSize = model.blurSize
-            processingConfig.blurAmount = model.blurAmount
-            processingConfig.threshold = model.threshold
-            processingConfig.primerMaskMode = model.primerMaskMode
+        if prepared != nil, !appState.trainConfig.skipPrediction {
+            runPrediction()
         }
+    }
 
-        processingConfig.primerMaskRadius = appState.serial.imageProcessingConfig.primerMaskRadius
-
-        if let processed = appState.imageProcessor.process(image: frame, config: processingConfig) {
-            processedImage = processed
+    /// v2: locate the case in a short burst, keep the canonical crop, show what the model will see.
+    private func captureV2(after instant: ContinuousClock.Instant, model: HeadstampModel) async {
+        let locator = appState.locator(for: model)
+        let capture: CaseCapture
+        do {
+            capture = try await CaptureService.capture(from: appState.camera.frames, after: instant, locator: locator)
+        } catch {
+            appState.showError(error.localizedDescription)
+            return
+        }
+        lastRawFrame = capture.frame
+        lastCapture = capture
+        detectedCircle = capture.location.rim.map { ($0.x, $0.y, $0.r) }
+        noCaseDetected = capture.verdict == .empty
+        lastPrediction = nil
+        switch capture.verdict {
+        case .present where capture.location.frameCoverage < 0.97: captureNote = "Case is partly outside the camera view"
+        case .present: captureNote = nil
+        case .ambiguous: captureNote = "Unsure detection — check the circle, then Save anyway or Skip"
+        case .wrongSize: captureNote = "Different case size than this model is calibrated for"
+        case .empty: captureNote = nil
+        }
+        if let raw = capture.rawCrop {
+            let render = model.render
+            let calibrated = model.calibration?.primerRatio
+            processedImage = await Task.detached(priority: .userInitiated) {
+                CaseRenderer.shared.render(raw, settings: render, primerRatio: capture.location.primerRatio,
+                                           calibratedPrimerRatio: calibrated, faceLuma: capture.faceLuma)
+            }.value
         } else {
-            processedImage = frame
+            processedImage = nil
         }
-
-        if !trainConfig.skipPrediction {
+        if processedImage != nil, !appState.trainConfig.skipPrediction {
             runPrediction()
         }
     }
 
     private func saveImage() {
-        guard var model = appState.selectedModel,
-              var headstamp = selectedHeadstamp,
-              let image = processedImage ?? appState.camera.currentFrame else { return }
-
-        if appState.storage.saveImage(image, for: headstamp, in: model) != nil {
-            headstamp.incrementImageCount()
-            if let idx = model.headstamps.firstIndex(where: { $0.id == headstamp.id }) {
-                model.headstamps[idx] = headstamp
-                appState.updateModel(model)
-                selectedHeadstamp = headstamp
-            }
-            capturedCount += 1
-            sessionCounts[headstamp.name, default: 0] += 1
+        if let model = appState.selectedModel, model.isV2 {
+            saveImageV2(model)
+            return
         }
+        // Only processed crops of a detected case are ever saved as training data.
+        guard var model = appState.selectedModel, let idx = selectedIndex(in: model),
+              let image = processedImage else { return }
+        let headstamp = model.headstamps[idx]
+
+        if let raw = lastRawFrame {
+            appState.recordRawFrame(raw, label: headstamp.name, source: "train")
+        }
+        if let url = appState.storage.saveImage(image, for: headstamp, in: model) {
+            rememberSave(url, headstamp)
+            model.headstamps[idx].imageCount = appState.storage.countImages(for: headstamp, in: model)
+            appState.updateModel(model)
+            selectedHeadstamp = model.headstamps[idx]
+            bumpSession(headstamp.name)
+        }
+        processedImage = nil
+    }
+
+    /// The selected headstamp's index in the model's own (current) list. The picker can hand back a
+    /// stale copy (Headstamp compares equal by id, so SwiftUI keeps the old tag value), so never
+    /// write `selectedHeadstamp` back into the model — look the record up by id instead.
+    private func selectedIndex(in model: HeadstampModel) -> Int? {
+        guard let id = selectedHeadstamp?.id else { return nil }
+        return model.headstamps.firstIndex { $0.id == id }
+    }
+
+    /// v2: store the raw canonical crop (+ metadata) so processing can change later with a retrain.
+    private func saveImageV2(_ model: HeadstampModel) {
+        guard let idx = selectedIndex(in: model), let capture = lastCapture, let crop = capture.rawCrop,
+              let meta = capture.metadata(ledLevel: appState.serial.config.ledBrightness) else { return }
+        let headstamp = model.headstamps[idx]
+        appState.recordRawFrame(capture.frame, label: headstamp.name, source: "train")
+        guard let url = appState.storage.saveRawCase(crop, metadata: meta, for: headstamp, in: model) else { return }
+        rememberSave(url, headstamp)
+        var model = appState.calibrationUpdated(model, with: capture)
+        // Count from disk: can't drift, whatever the UI's copies say.
+        model.headstamps[idx].imageCount = appState.storage.countImages(for: headstamp, in: model)
+        selectedHeadstamp = model.headstamps[idx]
+        appState.updateModel(model)
+        bumpSession(headstamp.name)
+        processedImage = nil
+        lastCapture = nil
+        captureNote = nil
     }
 
     private func runPrediction() {
-        guard let frame = processedImage ?? appState.camera.currentFrame else { return }
-
+        guard let frame = processedImage, appState.ml.isModelLoaded else { return }
+        isPredicting = true
         Task {
+            defer { isPredicting = false }
             do {
                 let result = try await appState.ml.predict(image: frame)
                 lastPrediction = (result.classification, result.confidence)
@@ -556,39 +647,19 @@ struct TrainView: View {
         }
     }
 
-    private func feedBatch() {
+    private func feedBatch(_ count: Int) {
+        feedBatchCount = count
         Task {
+            guard !isBusy else { return }
+            isBusy = true
+            defer { isBusy = false }
             for _ in 0..<feedBatchCount {
                 do {
-                    try await appState.serial.sendAndWaitForDone("xf:0")
-                    let delayMs = appState.serial.config.feedSettleDelay
-                    try? await Task.sleep(for: .milliseconds(delayMs))
+                    try await appState.serial.feed()
                 } catch {
                     appState.showError(error.localizedDescription)
                     break
                 }
-            }
-        }
-    }
-
-    private func trainModel() {
-        guard var model = appState.selectedModel else { return }
-        Task {
-            let dataURL = appState.storage.getImagesDirectory(for: model)
-            let outputURL = appState.storage.getModelDirectory(for: model)
-
-            do {
-                let modelURL = try await appState.ml.trainModel(
-                    dataSourceURL: dataURL,
-                    modelName: model.name,
-                    outputDirectory: outputURL
-                )
-                model.trainedModelPath = modelURL.path
-                model.lastTrainedDate = Date()
-                model.imageCountAtLastTraining = model.totalImageCount
-                appState.updateModel(model)
-            } catch {
-                appState.ml.trainingStatus = "Error: \(error.localizedDescription)"
             }
         }
     }
@@ -641,33 +712,48 @@ struct FlowLayout: Layout {
 
 // MARK: - Raw Preview Overlay
 
-private struct RawPreviewOverlay: View {
+/// Live camera; zoomed so the case fills the pane (with its detected rim), or the full frame.
+private struct CaseCameraView: View {
     let frame: CGImage
-    let config: ImageProcessingConfig
-    let detectedCircle: (x: Double, y: Double, radius: Double)?
+    let circle: (x: Double, y: Double, radius: Double)?
+    let zoomToCase: Bool
 
     var body: some View {
         GeometryReader { geo in
-            let imageSize = CGSize(width: frame.width, height: frame.height)
-            let previewSize = geo.size
-            let scale = min(previewSize.width / imageSize.width, previewSize.height / imageSize.height)
-            let offsetX = (previewSize.width - imageSize.width * scale) / 2
-            let offsetY = (previewSize.height - imageSize.height * scale) / 2
+            let full = CGSize(width: frame.width, height: frame.height)
+            // Region of the frame to show: ~3 rim radii around the case, or everything.
+            let region: CGRect = {
+                if zoomToCase, let c = circle {
+                    let half = c.radius * 1.5
+                    return CGRect(x: c.x - half, y: c.y - half, width: half * 2, height: half * 2)
+                }
+                return CGRect(origin: .zero, size: full)
+            }()
+            let scale = min(geo.size.width / region.width, geo.size.height / region.height)
+            let shown = CGSize(width: region.width * scale, height: region.height * scale)
+            let origin = CGPoint(x: (geo.size.width - shown.width) / 2, y: (geo.size.height - shown.height) / 2)
 
-            let srcX: Double = (config.detectionMode == .automatic && detectedCircle != nil) ? detectedCircle!.x : config.circleX
-            let srcY: Double = (config.detectionMode == .automatic && detectedCircle != nil) ? detectedCircle!.y : config.circleY
-            let srcR: Double = (config.detectionMode == .automatic && detectedCircle != nil) ? detectedCircle!.radius : config.circleRadius
-
-            Image(decorative: frame, scale: 1.0)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            Circle()
-                .stroke(Color.green, lineWidth: 2)
-                .frame(width: srcR * scale * 2, height: srcR * scale * 2)
-                .position(x: srcX * scale + offsetX, y: srcY * scale + offsetY)
+            ZStack(alignment: .topLeading) {
+                Image(decorative: frame, scale: 1.0)
+                    .resizable()
+                    .frame(width: full.width * scale, height: full.height * scale)
+                    .offset(x: origin.x - region.minX * scale, y: origin.y - region.minY * scale)
+                if let c = circle {
+                    Circle()
+                        .stroke(Color.green, lineWidth: 2)
+                        .frame(width: c.radius * 2 * scale, height: c.radius * 2 * scale)
+                        .offset(x: origin.x + (c.x - c.radius - region.minX) * scale,
+                                y: origin.y + (c.y - c.radius - region.minY) * scale)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .clipped()
+            // The zoomed image extends far beyond the pane; clipping hides it but doesn't stop it
+            // from catching clicks meant for controls above (e.g. the Model picker).
+            .allowsHitTesting(false)
         }
+        .clipped()
+        .contentShape(Rectangle())
     }
 }
 

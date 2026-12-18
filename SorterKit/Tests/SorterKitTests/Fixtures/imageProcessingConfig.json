@@ -1,0 +1,16 @@
+{
+  "circleY" : 541.208223409047,
+  "rotations" : 1,
+  "expectedBrassRadius" : 175,
+  "cropPadding" : 1,
+  "scanSensitivity" : 1,
+  "bgCliff" : 0,
+  "circleX" : 1012.4960427256933,
+  "enabled" : true,
+  "processingMode" : "Color",
+  "brightnessThreshold" : 0,
+  "primerMaskRadius" : 60,
+  "scanPrecision" : 1,
+  "circleRadius" : 175,
+  "detectionMode" : "Automatic"
+}

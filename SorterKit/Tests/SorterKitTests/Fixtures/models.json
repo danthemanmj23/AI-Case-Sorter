@@ -1,0 +1,510 @@
+[
+  {
+    "trainedModelPath" : "\/Users\/dannyvanwagoner\/Library\/Application Support\/AICaseSorter\/Models\/F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB\/.223.mlmodel",
+    "lastTrainedDate" : 793251515.526359,
+    "blurSize" : 30,
+    "headstamps" : [
+      {
+        "imageCount" : 17,
+        "id" : "EDFCE1E9-458B-4F70-82F0-DB8764166889",
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "name" : "PSD"
+      },
+      {
+        "imageCount" : 6,
+        "id" : "4B608C8F-7F10-4566-9063-7F39D359F7C5",
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "name" : "Hornady 556"
+      },
+      {
+        "imageCount" : 17,
+        "id" : "4B78916B-132E-45CE-B172-B5F856CA7C61",
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "name" : "LC"
+      },
+      {
+        "imageCount" : 26,
+        "slotAssignment" : 1,
+        "id" : "172076B3-BA23-4DD7-97BE-E5C4A9EDA897",
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "name" : "Winchester"
+      },
+      {
+        "imageCount" : 21,
+        "slotAssignment" : 2,
+        "id" : "55B5A2A4-5848-4B2D-AE74-ACD2ACE0F2C6",
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "name" : "FC"
+      },
+      {
+        "imageCount" : 3,
+        "id" : "7E140024-F5BF-4FC3-BC10-CD1FFF89F5DA",
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "name" : "ADI"
+      },
+      {
+        "imageCount" : 8,
+        "id" : "EE59A99F-05A2-4A6C-9413-8B08EFF78056",
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "name" : "PPU"
+      },
+      {
+        "imageCount" : 6,
+        "id" : "B1C3A983-AAE4-44BC-B228-006EEAD1C8B6",
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "name" : "CBC"
+      },
+      {
+        "imageCount" : 5,
+        "id" : "705084A9-EE8C-481E-8C1B-DFE5B24466B2",
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "name" : "Norma"
+      },
+      {
+        "imageCount" : 20,
+        "slotAssignment" : 3,
+        "name" : "PMC",
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "id" : "2A3A447A-A4BD-45DD-AE60-C947E82E3F94"
+      },
+      {
+        "imageCount" : 3,
+        "name" : "BVAC",
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "id" : "3E1C2841-AAEA-4F51-AE6D-73F38FB10909"
+      },
+      {
+        "imageCount" : 18,
+        "name" : "Frontier",
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "id" : "2E767D38-21B7-45B6-B723-4F550EED1CB8"
+      },
+      {
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "id" : "348B14A1-EF50-464F-B9B1-BFE8A34FE9EB",
+        "imageCount" : 8,
+        "name" : "IVI"
+      },
+      {
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "id" : "40AFDD9B-D08E-479F-AE12-3330ED0C7E4E",
+        "imageCount" : 10,
+        "name" : "WCC"
+      },
+      {
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "id" : "CFB03460-2C56-4542-854B-483C002EE190",
+        "imageCount" : 20,
+        "name" : "IMI"
+      },
+      {
+        "imageCount" : 9,
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "name" : "GFL",
+        "id" : "586E015B-FDC2-4108-A25C-A85E5F1299CC"
+      },
+      {
+        "imageCount" : 7,
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "name" : "Wolf",
+        "id" : "3A9C9B9D-A8F8-4CCD-BFC3-1AFF2221B020"
+      },
+      {
+        "id" : "5BD87697-FB47-4CE6-9EB7-CA7F1882354A",
+        "name" : "FC NT",
+        "imageCount" : 3,
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB"
+      },
+      {
+        "id" : "9E9ED185-FEF1-47AA-A573-5C16F84A095D",
+        "name" : "RP",
+        "imageCount" : 2,
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB"
+      },
+      {
+        "id" : "0500BC11-553C-4AA0-B00B-9D011325EADE",
+        "name" : "Hornady 223",
+        "imageCount" : 1,
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB"
+      },
+      {
+        "id" : "B4E2AA8D-C9F5-4CF4-8788-48A371105914",
+        "name" : "Speer",
+        "imageCount" : 4,
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB"
+      },
+      {
+        "id" : "F61A51D7-797C-44CB-838D-F2BB46CD798D",
+        "imageCount" : 2,
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "name" : "Sierra"
+      },
+      {
+        "id" : "EE80C1F0-3C31-4B61-9A36-967D1DE8BBA2",
+        "imageCount" : 3,
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "name" : "WMA"
+      },
+      {
+        "id" : "473665F7-5618-437F-ABAE-7EF720619C92",
+        "imageCount" : 1,
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "name" : "WIN USA"
+      },
+      {
+        "id" : "433640CA-BA41-4289-BC3E-B2561A5489F3",
+        "name" : "USA",
+        "modelId" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+        "imageCount" : 2
+      }
+    ],
+    "primerMaskMode" : "Mask Primer",
+    "threshold" : 128,
+    "createdDate" : 792827761.263732,
+    "primerMaskRadius" : 35,
+    "imageCountAtLastTraining" : 222,
+    "processingMode" : "Color",
+    "id" : "F07C6FCB-8D79-4A9A-9D2F-A1562554C9FB",
+    "name" : ".223",
+    "blurAmount" : 3
+  },
+  {
+    "trainedModelPath" : "\/Users\/dannyvanwagoner\/Library\/Application Support\/AICaseSorter\/Models\/F57D0AB7-9F30-4146-B6C5-E458607FF83A\/.223_Enhanced.mlmodel",
+    "lastTrainedDate" : 793170431.881392,
+    "processingMode" : "Grayscale Blur",
+    "primerMaskRadius" : 35,
+    "primerMaskMode" : "Mask Primer",
+    "blurSize" : 30,
+    "id" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+    "headstamps" : [
+      {
+        "id" : "E9205F16-1E93-47A4-B9AD-B32F3DA14DE0",
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "imageCount" : 168,
+        "name" : "PSD"
+      },
+      {
+        "id" : "174B0DDE-F519-4E68-A9EE-8513B35D50C3",
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "imageCount" : 168,
+        "name" : "Hornady 556"
+      },
+      {
+        "id" : "9209165B-B821-4BBF-81D3-0192678D0950",
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "imageCount" : 168,
+        "name" : "LC"
+      },
+      {
+        "id" : "AA555EFE-B399-4FE8-A333-EEDEB6A5C9B5",
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "imageCount" : 168,
+        "slotAssignment" : 3,
+        "name" : "Winchester"
+      },
+      {
+        "id" : "7620AC2C-4E8E-4B48-8099-494121C5B073",
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "imageCount" : 168,
+        "slotAssignment" : 6,
+        "name" : "FC"
+      },
+      {
+        "id" : "61BCD658-4126-48FD-B3A7-E88B9704DC86",
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "imageCount" : 168,
+        "name" : "ADI"
+      },
+      {
+        "id" : "AA713709-27B3-4FA2-B045-5ADFEF98DC68",
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "imageCount" : 168,
+        "name" : "PPU"
+      },
+      {
+        "id" : "0A5C9ACA-E67C-4EC0-95DD-73DD0E6EB9F8",
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "imageCount" : 168,
+        "name" : "CBC"
+      },
+      {
+        "id" : "B86BE536-9C3F-4905-AC91-38DC25875FBC",
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "imageCount" : 168,
+        "name" : "Norma"
+      },
+      {
+        "id" : "4D15CDA1-2BFE-4953-8774-7311ADF8C9C2",
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "imageCount" : 168,
+        "slotAssignment" : 4,
+        "name" : "PMC"
+      },
+      {
+        "id" : "B68C9489-0B9E-4416-8278-83EE4FB1DD6E",
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "imageCount" : 168,
+        "name" : "BVAC"
+      },
+      {
+        "id" : "1D3678F1-23DF-453C-982A-C2000A131625",
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "imageCount" : 168,
+        "slotAssignment" : 5,
+        "name" : "Frontier"
+      },
+      {
+        "id" : "1A7CF7B7-148B-4709-9C57-5DDC2026870A",
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "imageCount" : 168,
+        "name" : "IVI"
+      },
+      {
+        "id" : "9BC5B6D4-5C3E-4678-A0AD-B271C21C2756",
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "imageCount" : 168,
+        "name" : "WCC"
+      },
+      {
+        "id" : "9E7FB51C-3F79-450C-BD7F-C02A7A8E200A",
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "imageCount" : 168,
+        "name" : "IMI"
+      },
+      {
+        "id" : "4B2F35EE-C153-4621-B693-DF900367166B",
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "imageCount" : 168,
+        "name" : "GFL"
+      },
+      {
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "id" : "006F08B9-6FA5-4D51-8BC4-D68B0E21101A",
+        "name" : "Wolf",
+        "imageCount" : 168
+      },
+      {
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "id" : "37F9A0C9-A6AE-461C-86C8-35AE82494D01",
+        "name" : "FC NT",
+        "imageCount" : 168
+      },
+      {
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "id" : "0C7A1DB4-2EA3-4130-9D4D-A740BE750F1F",
+        "name" : "RP",
+        "imageCount" : 168
+      },
+      {
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "id" : "9AF89698-5A43-4F40-956C-3736E410B954",
+        "name" : "Hornady 223",
+        "imageCount" : 168
+      },
+      {
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "id" : "EE1371FD-59C4-48B2-8BC1-740EACFC86FB",
+        "name" : "Speer",
+        "imageCount" : 168
+      },
+      {
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "id" : "8E1EB7D1-5010-46B6-9D84-C72A7A6A86E5",
+        "name" : "Sierra",
+        "imageCount" : 168
+      },
+      {
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "id" : "D166ECCE-0FE7-449D-B82B-6B863E1A286F",
+        "name" : "WMA",
+        "imageCount" : 168
+      },
+      {
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "id" : "8702AE61-D791-4CEA-A3A4-FB88C2FF39B4",
+        "name" : "WIN USA",
+        "imageCount" : 168
+      },
+      {
+        "modelId" : "F57D0AB7-9F30-4146-B6C5-E458607FF83A",
+        "id" : "3999E9C8-6807-4C38-BB45-4C411A55BEFA",
+        "name" : "USA",
+        "imageCount" : 168
+      }
+    ],
+    "blurAmount" : 3,
+    "createdDate" : 793170383.35027,
+    "threshold" : 128,
+    "name" : ".223_Enhanced"
+  },
+  {
+    "trainedModelPath" : "\/Users\/dannyvanwagoner\/Library\/Application Support\/AICaseSorter\/Models\/3A2A2236-F922-4B76-A926-F00D5275F031\/.223_Enhanced2.mlmodel",
+    "lastTrainedDate" : 793253942.480621,
+    "blurSize" : 30,
+    "headstamps" : [
+      {
+        "id" : "D943256F-A6B5-4CA8-BDDD-3219FF1A1050",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031",
+        "imageCount" : 256,
+        "name" : "PSD"
+      },
+      {
+        "id" : "14B54437-3BA8-4DE9-995C-D64DB7DE7A9D",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031",
+        "imageCount" : 256,
+        "name" : "Hornady 556"
+      },
+      {
+        "id" : "849920CB-D600-4963-A1FE-D37F0B3D47E2",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031",
+        "imageCount" : 256,
+        "name" : "LC"
+      },
+      {
+        "id" : "E1169EE4-826C-48FF-8AC6-0FF8EE6E255A",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031",
+        "slotAssignment" : 5,
+        "imageCount" : 256,
+        "name" : "Winchester"
+      },
+      {
+        "id" : "AEEDB5BA-F4FC-4388-89B6-E5C284CB61B4",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031",
+        "slotAssignment" : 4,
+        "imageCount" : 256,
+        "name" : "FC"
+      },
+      {
+        "id" : "803BA675-9F00-4ED5-AC21-5DAF70203E75",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031",
+        "imageCount" : 256,
+        "name" : "ADI"
+      },
+      {
+        "id" : "1C2DF6C1-055C-4B7E-83A2-4B1B81076D19",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031",
+        "imageCount" : 256,
+        "name" : "PPU"
+      },
+      {
+        "id" : "6E8B687D-54AF-4D8F-8227-005E71558825",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031",
+        "imageCount" : 256,
+        "name" : "CBC"
+      },
+      {
+        "id" : "E9EF68D0-076B-436E-B623-CAB7D4B0BE6C",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031",
+        "imageCount" : 256,
+        "name" : "Norma"
+      },
+      {
+        "id" : "37844231-2763-40D5-ACA9-89BD3318AE00",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031",
+        "imageCount" : 256,
+        "slotAssignment" : 6,
+        "name" : "PMC"
+      },
+      {
+        "imageCount" : 256,
+        "name" : "BVAC",
+        "id" : "5EFC10D6-85BB-433F-B4BC-5CD3BC8AE2F0",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031"
+      },
+      {
+        "imageCount" : 256,
+        "name" : "Frontier",
+        "id" : "F9A188CE-F0D0-4C93-98C3-DBE64679A126",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031",
+        "slotAssignment" : 7
+      },
+      {
+        "imageCount" : 256,
+        "name" : "IVI",
+        "id" : "7901EADC-CF87-4DF1-BAD8-190049D6433E",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031"
+      },
+      {
+        "imageCount" : 256,
+        "name" : "WCC",
+        "id" : "20671BBB-217A-4008-B94A-AC2AD372AF60",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031"
+      },
+      {
+        "imageCount" : 256,
+        "name" : "IMI",
+        "id" : "8FE1E470-3543-42B4-BC91-DCC68BCFDE5A",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031"
+      },
+      {
+        "imageCount" : 256,
+        "name" : "GFL",
+        "id" : "89E3F47F-CA3E-45EF-8350-E685F1427096",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031"
+      },
+      {
+        "imageCount" : 256,
+        "name" : "Wolf",
+        "id" : "4440ACA9-8424-4D15-A051-583D810111CB",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031"
+      },
+      {
+        "imageCount" : 256,
+        "name" : "FC NT",
+        "id" : "2F70962A-FBF7-4471-8CB4-AEE6E7A5521D",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031"
+      },
+      {
+        "imageCount" : 256,
+        "name" : "RP",
+        "id" : "C1FDFB69-881F-42DB-9762-BFFDEB8C8E2D",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031"
+      },
+      {
+        "imageCount" : 256,
+        "name" : "Hornady 223",
+        "id" : "EFC9A7C2-A74B-4342-8D2F-EA7461D236D6",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031"
+      },
+      {
+        "imageCount" : 256,
+        "name" : "Speer",
+        "id" : "25E822C6-7F86-47ED-9EB0-F0FB22AD1F42",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031"
+      },
+      {
+        "imageCount" : 256,
+        "name" : "Sierra",
+        "id" : "6327812B-B64F-43C7-B8D5-332C66A22D16",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031"
+      },
+      {
+        "imageCount" : 256,
+        "name" : "WMA",
+        "id" : "B396CA79-98A1-457D-AF07-A94AAA7F6ADE",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031"
+      },
+      {
+        "name" : "WIN USA",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031",
+        "id" : "643925A4-02BF-47E0-A150-FB1E85BE1781",
+        "imageCount" : 256
+      },
+      {
+        "name" : "USA",
+        "modelId" : "3A2A2236-F922-4B76-A926-F00D5275F031",
+        "id" : "392F9046-61C8-4DB0-968F-1D247B7B404E",
+        "imageCount" : 256
+      }
+    ],
+    "primerMaskMode" : "Mask Primer",
+    "threshold" : 128,
+    "createdDate" : 793251561.281005,
+    "primerMaskRadius" : 35,
+    "imageCountAtLastTraining" : 6400,
+    "processingMode" : "Grayscale Blur",
+    "id" : "3A2A2236-F922-4B76-A926-F00D5275F031",
+    "name" : ".223_Enhanced2",
+    "blurAmount" : 3
+  }
+]

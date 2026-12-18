@@ -2,7 +2,14 @@
 //  SerialManager.swift
 //  AICaseSorter
 //
+//  App-facing wrapper around `SorterLink` (SorterKit). Owns the connection
+//  lifecycle and the saved board profile:
+//   connect → wait for `Ready` → `version` → `getconfig` →
+//   first time: adopt the board's values; afterwards: push the saved profile
+//   (the firmware has no EEPROM and resets whenever the port opens) → verify.
+//
 
+import SorterKit
 import Foundation
 import Combine
 import IOKit
@@ -13,39 +20,61 @@ class SerialManager: ObservableObject {
     @Published var connectionState: ConnectionState = .disconnected
     @Published var availablePorts: [SerialPort] = []
     @Published var boardVersion: BoardVersion = .unknown
+    @Published var firmwareVersion: FirmwareVersion?
+    /// Saved board profile. Persisted by AppState; pushed to the board on connect.
     @Published var config = HardwareConfig()
     @Published var imageProcessingConfig = ImageProcessingConfig()
     @Published var waitingForBrass = false
+    /// Last unsolicited problem reported by the board (overtravel, stall, reset).
+    @Published var lastFault: String?
+    /// What the board reported at the last handshake.
+    @Published var reportedSettings: BoardSettings?
+    /// False when the firmware was built without software fan control (CASEFAN_SW_CTRL).
+    var supportsFanControl: Bool { reportedSettings?.caseFanSpeedEnabled != 0 }
+    /// Settings the board reported differently from the profile after the last push.
+    @Published var profileMismatches: [String] = []
+    /// Recent serial traffic, newest last (for the serial monitor).
+    @Published private(set) var log: [LogLine] = []
 
-    private var fileDescriptor: Int32 = -1
-    private var readSource: DispatchSourceRead?
-    private var responseBuffer = ""
-    private var responseContinuation: CheckedContinuation<Void, any Error>?
-    private var responseToken: UUID?
+    /// Arm position from manual commands (not runs): firmware qPos1 / qPos2.
+    @Published private(set) var manualPipeline = SorterPipeline()
+    @Published private(set) var manualPipelineUpdatedAt: ContinuousClock.Instant?
 
-    enum SerialError: LocalizedError {
-        case timeout
-        case deviceError(String)
-        case notConnected
+    /// Called after the camera LED level changes (the camera re-locks exposure).
+    var onLEDChanged: (() -> Void)?
 
-        var errorDescription: String? {
-            switch self {
-            case .timeout: return "Serial command timed out"
-            case .deviceError(let msg): return "Device error: \(msg)"
-            case .notConnected: return "Not connected to device"
-            }
-        }
+    /// Returns a reason when manual motion must be refused (e.g. a run is active).
+    /// Manual feeds/moves during a run would shift the firmware's slot queue under the run.
+    var motionLock: (() -> String?)?
+
+    /// The live link, for the run engine. Nil when disconnected.
+    private(set) var link: SorterLink?
+    private var eventTask: Task<Void, Never>?
+
+    struct LogLine: Identifiable, Hashable {
+        enum Direction { case sent, received, info }
+        let id = UUID()
+        let date = Date()
+        let direction: Direction
+        let text: String
     }
 
     struct SerialPort: Identifiable, Hashable {
         let id: String
         let path: String
         let name: String
+        /// USB "vendor:product" in hex (e.g. "1a86:7523"), nil for non-USB ports.
+        var usbID: String? = nil
+
+        /// USB serial adapters (CH340 on CS7.2 boards shows as usbserial; Uno as usbmodem).
+        var isUSBSerial: Bool { path.contains("usbserial") || path.contains("usbmodem") || path.contains("wchusbserial") }
     }
 
     init() {
         scanForPorts()
     }
+
+    // MARK: - Ports
 
     func scanForPorts() {
         var ports: [SerialPort] = []
@@ -59,269 +88,294 @@ class SerialManager: ObservableObject {
 
         var service = IOIteratorNext(iterator)
         while service != 0 {
-            if let pathCF = IORegistryEntryCreateCFProperty(service, kIOCalloutDeviceKey as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String {
+            if let path = IORegistryEntryCreateCFProperty(service, kIOCalloutDeviceKey as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String {
                 let name = IORegistryEntryCreateCFProperty(service, kIOTTYDeviceKey as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String ?? ""
-                if pathCF.contains("cu.") {
-                    ports.append(SerialPort(id: pathCF, path: pathCF, name: name))
+                if path.contains("cu.") {
+                    ports.append(SerialPort(id: path, path: path, name: name, usbID: Self.usbID(of: service)))
                 }
             }
             IOObjectRelease(service)
             service = IOIteratorNext(iterator)
         }
         IOObjectRelease(iterator)
-        availablePorts = ports.sorted { $0.path < $1.path }
+        // USB serial adapters first; Bluetooth and debug ports last.
+        let sorted = ports.sorted { ($0.isUSBSerial ? 0 : 1, $0.path) < ($1.isUSBSerial ? 0 : 1, $1.path) }
+        if sorted != availablePorts { availablePorts = sorted }  // avoid UI churn from the 3 s watcher
     }
 
-    func connect(to port: SerialPort) async throws {
-        print("Attempting to connect to: \(port.path)")
-        connectionState = .connecting
-
-        fileDescriptor = open(port.path, O_RDWR | O_NOCTTY | O_NONBLOCK)
-        guard fileDescriptor != -1 else {
-            let errorCode = errno
-            let errorMsg = String(cString: strerror(errorCode))
-            print("Failed to open port: \(errorMsg) (errno: \(errorCode))")
-            connectionState = .error("Failed to open: \(errorMsg)")
-            throw NSError(domain: "Serial", code: Int(errorCode), userInfo: [NSLocalizedDescriptionKey: errorMsg])
+    /// Walks up the IORegistry to the USB device and returns "vendor:product".
+    private static func usbID(of service: io_object_t) -> String? {
+        let options = IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)
+        func number(_ key: String) -> Int? {
+            IORegistryEntrySearchCFProperty(service, kIOServicePlane, key as CFString, kCFAllocatorDefault, options) as? Int
         }
-
-        print("Port opened successfully, fd: \(fileDescriptor)")
-
-        var options = termios()
-        tcgetattr(fileDescriptor, &options)
-        cfsetispeed(&options, speed_t(B9600))
-        cfsetospeed(&options, speed_t(B9600))
-        options.c_cflag |= UInt(CS8 | CREAD | CLOCAL)
-        options.c_cflag &= ~UInt(PARENB | CSTOPB)
-        options.c_lflag &= ~UInt(ICANON | ECHO | ECHOE | ISIG)
-        options.c_oflag &= ~UInt(OPOST)
-        tcsetattr(fileDescriptor, TCSANOW, &options)
-        tcflush(fileDescriptor, TCIOFLUSH)
-
-        setupReadSource()
-        connectionState = .connected
-        print("Connection established!")
-
-        try await Task.sleep(for: .milliseconds(500))
-        await sendRaw("version")
+        guard let vendor = number("idVendor"), let product = number("idProduct") else { return nil }
+        return String(format: "%04x:%04x", vendor, product)
     }
 
+    /// The remembered board: same port path if present, else the only port with the same USB vendor/product.
+    func rememberedPort() -> SerialPort? {
+        if let path = config.portPath, let exact = availablePorts.first(where: { $0.path == path }) { return exact }
+        guard let usbID = config.portUSBID else { return nil }
+        let sameKind = availablePorts.filter { $0.usbID == usbID }
+        return sameKind.count == 1 ? sameKind[0] : nil
+    }
+
+    // MARK: - Auto-connect
+
+    /// Set when the user presses Disconnect: no automatic reconnecting until they connect again.
+    private var userDisconnected = false
+    /// A port whose handshake failed; not retried automatically until it is unplugged.
+    private var failedAutoPortPath: String?
+    private var watchTask: Task<Void, Never>?
+
+    /// Connects to the remembered board if it's present and we aren't connected.
+    func autoConnect() async {
+        guard config.autoConnect, !userDisconnected else { return }
+        switch connectionState { case .connected, .connecting: return; default: break }
+        scanForPorts()
+        if let failed = failedAutoPortPath, !availablePorts.contains(where: { $0.path == failed }) {
+            failedAutoPortPath = nil  // it was unplugged; allow another try when it returns
+        }
+        guard let port = rememberedPort(), port.path != failedAutoPortPath else { return }
+        do {
+            try await connect(to: port, userInitiated: false)
+        } catch {
+            failedAutoPortPath = port.path
+        }
+    }
+
+    /// Polls for the remembered board every few seconds (USB plug-in / power-on).
+    func startWatchingForBoard() {
+        guard watchTask == nil else { return }
+        watchTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.autoConnect()
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+    }
+
+    // MARK: - Connection
+
+    func connect(to port: SerialPort, userInitiated: Bool = true) async throws {
+        if userInitiated {
+            userDisconnected = false
+            failedAutoPortPath = nil
+        }
+        await disconnectAndWait()
+        connectionState = .connecting
+        lastFault = nil
+        appendLog(.info, "Opening \(port.path)")
+
+        let link = SorterLink(transport: POSIXSerialTransport(path: port.path))
+        do {
+            try await link.open()
+            self.link = link
+            startEvents(from: link)
+
+            let (version, reported) = try await link.handshake()
+            firmwareVersion = version
+            boardVersion = BoardVersion(firmware: version)
+            reportedSettings = reported
+            appendLog(.info, "Firmware \(version?.raw ?? "unknown")")
+
+            if !config.adoptedFromBoard, let reported {
+                // First connection: start from the board's own values.
+                config.adopt(reported)
+                config.adoptedFromBoard = true
+                profileMismatches = []
+                appendLog(.info, "Adopted board settings as the saved profile")
+            } else {
+                try await pushProfile()
+            }
+            config.portPath = port.path
+            if let usbID = port.usbID { config.portUSBID = usbID }
+            await link.setNotificationDelay(config.notificationDelay)
+            trackArm { $0.didSortTo(0) }  // the board homed at boot
+            connectionState = .connected
+        } catch {
+            await link.close()
+            if self.link === link { self.link = nil }
+            eventTask?.cancel()
+            connectionState = .error(error.localizedDescription)
+            appendLog(.info, "Connect failed: \(error.localizedDescription)")
+            throw error
+        }
+    }
+
+    /// Connects to the remembered board, or the first USB serial port (menu ⌘K).
     func connectToFirstAvailable() async {
         scanForPorts()
-        guard let port = availablePorts.first else {
-            connectionState = .error("No ports found")
+        guard let port = rememberedPort() ?? availablePorts.first(where: \.isUSBSerial) else {
+            connectionState = .error("No USB serial port found")
             return
         }
         try? await connect(to: port)
     }
 
+    /// User-initiated disconnect: also pauses auto-reconnect until the next manual connect.
     func disconnect() {
-        responseContinuation?.resume(throwing: CancellationError())
-        responseContinuation = nil
-        waitingForBrass = false
-        responseBuffer = ""
-        readSource?.cancel()
-        readSource = nil
-        if fileDescriptor != -1 {
-            close(fileDescriptor)
-            fileDescriptor = -1
+        userDisconnected = true
+        Task { await disconnectAndWait() }
+    }
+
+    func disconnectAndWait() async {
+        eventTask?.cancel()
+        eventTask = nil
+        if let link {
+            self.link = nil
+            await link.close()
         }
+        waitingForBrass = false
         connectionState = .disconnected
     }
 
-    func sendRaw(_ command: String) async {
-        guard connectionState.isConnected, fileDescriptor != -1 else { return }
-        let data = (command + "\n").data(using: .utf8)!
-        data.withUnsafeBytes { _ = write(fileDescriptor, $0.baseAddress!, $0.count) }
-        try? await Task.sleep(for: .milliseconds(50))
-    }
-
-    /// Sends a command and waits for the Arduino to respond with `done` or `error:`.
-    func sendAndWaitForDone(_ command: String, timeout: TimeInterval = 30) async throws {
-        guard connectionState.isConnected, fileDescriptor != -1 else {
-            throw SerialError.notConnected
+    /// Sends every profile setting, then reads `getconfig` back to verify.
+    func pushProfile() async throws {
+        guard let link else { throw SorterError.notConnected }
+        for command in config.boardSettings.setterCommands {
+            try await link.send(command)
         }
-
-        // Cancel any leftover continuation
-        responseContinuation?.resume(throwing: CancellationError())
-        responseContinuation = nil
-        waitingForBrass = false
-
-        let token = UUID()
-        responseToken = token
-
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            self.responseContinuation = continuation
-
-            // Send the command
-            let data = (command + "\n").data(using: .utf8)!
-            data.withUnsafeBytes { _ = write(self.fileDescriptor, $0.baseAddress!, $0.count) }
-
-            // Set up timeout
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(timeout))
-                if self.responseToken == token, self.responseContinuation != nil {
-                    let c = self.responseContinuation
-                    self.responseContinuation = nil
-                    self.responseToken = nil
-                    self.waitingForBrass = false
-                    c?.resume(throwing: SerialError.timeout)
-                }
+        if case .config(let reported) = try await link.send(.getConfig) {
+            profileMismatches = config.boardSettings.mismatches(against: reported)
+            if !profileMismatches.isEmpty {
+                appendLog(.info, "Board differs from profile: \(profileMismatches.joined(separator: "; "))")
             }
         }
     }
 
-    /// Combined sort-to-slot and feed-next using the firmware `xf:N` command.
-    /// Waits for the Arduino `done` response before returning.
-    func feedAndSort(slot: Int) async throws {
-        try await sendAndWaitForDone("xf:\(slot)")
+    /// Replaces the saved profile with what the board currently reports.
+    func adoptBoardSettings() async throws {
+        guard case .config(let reported) = try await send(.getConfig) else { return }
+        config.adopt(reported)
+        config.adoptedFromBoard = true
+        profileMismatches = []
     }
+
+    private func startEvents(from link: SorterLink) {
+        eventTask?.cancel()
+        eventTask = Task { [weak self] in
+            for await event in link.events {
+                guard let self, self.link === link else { return }
+                self.handle(event)
+            }
+        }
+    }
+
+    private func handle(_ event: SorterLink.Event) {
+        switch event {
+        case .sent(let line):
+            appendLog(.sent, line)
+        case .received(let line):
+            if line != "waiting for brass" || log.last?.text != line { appendLog(.received, line) }
+            if line == "done" { waitingForBrass = false }
+        case .waitingForBrass:
+            waitingForBrass = true
+        case .ready:
+            trackArm { $0 = SorterPipeline(); $0.didSortTo(0) }  // reboot: queue cleared, arm homed
+            if connectionState.isConnected {
+                lastFault = "The board reset — settings were sent again."
+                Task { try? await pushProfile() }
+            }
+        case .fault(let message):
+            lastFault = message
+        case .disconnected:
+            link = nil
+            waitingForBrass = false
+            if connectionState.isConnected { connectionState = .error("Sorter disconnected") }
+        }
+    }
+
+    private func appendLog(_ direction: LogLine.Direction, _ text: String) {
+        log.append(LogLine(direction: direction, text: text))
+        if log.count > 500 { log.removeFirst(log.count - 500) }
+    }
+
+    // MARK: - Commands
+
+    /// Sends a command and waits for its reply. Errors are reported in `lastFault` and rethrown.
+    @discardableResult
+    func send(_ command: SorterCommand) async throws -> SorterReply {
+        guard let link else { throw SorterError.notConnected }
+        if command.isMotion, let reason = motionLock?() {
+            lastFault = reason
+            throw SorterError.device(reason)
+        }
+        do {
+            let reply = try await link.send(command)
+            switch command {
+            case .sortTo(let slot): trackArm { $0.didSortTo(slot) }
+            case .homeSorter: trackArm { $0.didSortTo(0) }
+            case .forceFeed(let slot), .sortAndFeed(let slot):
+                if reply == .stopped { trackArm { $0.didStopWithoutFeed(command: slot) } }
+                else { trackArm { $0.didFeed(command: slot) } }
+            default: break
+            }
+            return reply
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            lastFault = error.localizedDescription
+            throw error
+        }
+    }
+
+    private func trackArm(_ update: (inout SorterPipeline) -> Void) {
+        update(&manualPipeline)
+        manualPipelineUpdatedAt = .now
+    }
+
+    /// Fire-and-forget for buttons.
+    func perform(_ command: SorterCommand) {
+        Task { _ = try? await send(command) }
+    }
+
+    /// Force-feeds one case (ignores the brass sensor) and waits for `done`.
+    func feed() async throws {
+        try await send(.forceFeed(0))
+    }
+
+    func feedNext() async { try? await feed() }
+    func testFeed() async { try? await feed() }
+    func testSorterSlot(_ slot: Int) async { _ = try? await send(.sortTo(slot)) }
+    func sortTo(_ slot: Int) async { _ = try? await send(.sortTo(slot)) }
+    func homeFeed() async { _ = try? await send(.homeFeeder) }
+    func homeSorter() async { _ = try? await send(.homeSorter) }
 
     func homeAll() async {
-        await sendRaw("homefeeder")
-        try? await Task.sleep(for: .milliseconds(500))
-        await sendRaw("homesorter")
+        _ = try? await send(.homeFeeder)
+        _ = try? await send(.homeSorter)
     }
 
-    func feedNext() async {
-        await sendRaw("xf:0")
-    }
-
-    func sortTo(_ slot: Int) async {
-        await sendRaw("sortto:\(slot)")
-    }
-
-    func setFeedSpeed(_ speed: Int) async {
-        config.feedSpeed = max(1, min(100, speed))
-        await sendRaw("feedspeed:\(config.feedSpeed)")
-    }
-
-    func setSortSpeed(_ speed: Int) async {
-        config.sortSpeed = max(1, min(100, speed))
-        await sendRaw("sortspeed:\(config.sortSpeed)")
-    }
-
-    func setLED(_ brightness: Int) async {
-        config.ledBrightness = max(0, min(255, brightness))
-        await sendRaw("cameraledlevel:\(config.ledBrightness)")
-    }
-
-    func setFan(_ speed: Int) async {
-        config.fanSpeed = max(0, min(100, speed))
-        await sendRaw("fan:\(config.fanSpeed)")
-    }
-
-    // Additional motor commands
-    func testFeed() async {
-        await sendRaw("xf:0")
-    }
-
-    func testSorterSlot(_ slot: Int) async {
-        await sendRaw("sortto:\(slot)")
-    }
-
-    func homeFeed() async {
-        await sendRaw("homefeeder")
-    }
-
-    func homeSorter() async {
-        await sendRaw("homesorter")
-    }
-
-    func setFeedCycleSteps(_ steps: Int) async {
-        config.feedCycleSteps = steps
-        await sendRaw("feedsteps:\(steps)")
-    }
-
-    func setSlotStepInc(_ steps: Int) async {
-        config.slotStepInc = steps
-        await sendRaw("sortsteps:\(steps)")
-    }
-
-    func setFeedHomingOffset(_ offset: Int) async {
-        config.feedHomingOffset = offset
-        await sendRaw("feedhomingoffset:\(offset)")
-    }
-
-    func setSortHomingOffset(_ offset: Int) async {
-        config.sortHomingOffset = offset
-        await sendRaw("sorthomingoffset:\(offset)")
-    }
-
-    func setSlotDropDelay(_ delay: Int) async {
-        config.slotDropDelay = delay
-        await sendRaw("slotdropdelay:\(delay)")
-    }
-
-    func setNotificationDelay(_ delay: Int) async {
-        config.notificationDelay = delay
-        await sendRaw("notificationdelay:\(delay)")
-    }
-
-    func setMotorStandby(_ seconds: Int) async {
-        config.motorStandby = seconds
-        await sendRaw("motorstandby:\(seconds)")
-    }
-
-    func saveSettings() async {
-        await sendRaw("savesettings")
-    }
-
-    func getConfig() async {
-        await sendRaw("getconfig")
-    }
-
-    private func setupReadSource() {
-        let source = DispatchSource.makeReadSource(fileDescriptor: fileDescriptor, queue: .global())
-        source.setEventHandler { [weak self] in
-            var buffer = [UInt8](repeating: 0, count: 256)
-            let bytesRead = read(self?.fileDescriptor ?? -1, &buffer, 256)
-            if bytesRead > 0, let response = String(bytes: buffer[0..<bytesRead], encoding: .utf8) {
-                Task { @MainActor in
-                    self?.parseResponse(response)
-                }
-            }
+    /// Updates the profile and sends the setter (coalesced if several arrive quickly).
+    func set(_ key: SetterKey, _ value: Int) {
+        let value = min(max(value, key.range.lowerBound), key.range.upperBound)
+        switch key {
+        case .feedSpeed: config.feedSpeed = value
+        case .feedSteps: config.feedCycleSteps = value
+        case .feedHomingOffset: config.feedHomingOffset = value
+        case .sortSpeed: config.sortSpeed = value
+        case .sortSteps: config.slotStepInc = value
+        case .sortHomingOffset: config.sortHomingOffset = value
+        case .slotDropDelay: config.slotDropDelay = value
+        case .notificationDelay: config.notificationDelay = value
+        case .autoMotorStandbyTimeout: config.motorStandby = value
+        case .debounceTimeout: config.debounceTimeout = value
+        case .debouncePauseTime: config.debouncePauseTime = value
+        case .feedMotorCurrent: config.feedMotorCurrent = value
+        case .sortMotorCurrent: config.sortMotorCurrent = value
+        case .fan: config.fanSpeed = value
+        case .cameraLEDLevel: config.ledBrightness = value
         }
-        source.resume()
-        readSource = source
+        guard connectionState.isConnected else { return }
+        if key == .notificationDelay, let link { Task { await link.setNotificationDelay(value) } }
+        perform(.set(key, value))
+        if key == .cameraLEDLevel { onLEDChanged?() }
     }
 
-    private func parseResponse(_ response: String) {
-        responseBuffer += response
-
-        if responseBuffer.count > 10_240 {
-            responseBuffer = ""
-            return
-        }
-
-        // Split on newlines and process complete lines
-        while let newlineRange = responseBuffer.range(of: "\n") {
-            let line = String(responseBuffer[responseBuffer.startIndex..<newlineRange.lowerBound])
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            responseBuffer = String(responseBuffer[newlineRange.upperBound...])
-
-            guard !line.isEmpty else { continue }
-
-            // Check for version info
-            if line.contains("1.7") { boardVersion = .v1_7 }
-            else if line.contains("1.6") { boardVersion = .v1_6 }
-
-            // Check for waiting-for-brass status
-            if line.lowercased().contains("waiting for brass") {
-                waitingForBrass = true
-            }
-
-            // Resume continuation on terminal responses
-            if line.lowercased() == "done" {
-                waitingForBrass = false
-                responseContinuation?.resume()
-                responseContinuation = nil
-            } else if line.lowercased().hasPrefix("error:") {
-                waitingForBrass = false
-                let msg = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)
-                responseContinuation?.resume(throwing: SerialError.deviceError(msg))
-                responseContinuation = nil
-            }
-        }
-    }
+    func setFeedSpeed(_ speed: Int) async { set(.feedSpeed, speed) }
+    func setSortSpeed(_ speed: Int) async { set(.sortSpeed, speed) }
+    func setLED(_ brightness: Int) async { set(.cameraLEDLevel, brightness) }
+    func setFan(_ speed: Int) async { set(.fan, speed) }
 }

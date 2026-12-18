@@ -3,15 +3,25 @@
 //  AICaseSorter
 //
 
+import SorterKit
 import SwiftUI
 
 struct SorterWheelView: View {
     @EnvironmentObject var appState: AppState
     let slotCount: Int
-    let targetSlot: Int
+    /// Where the arm physically is (nil = unknown, drawn at home).
+    let armSlot: Int?
+    /// Where the arm goes on the next feed (the case in transit's bin).
+    var queuedSlot: Int? = nil
     let slotCounts: [Int: Int]
     let slotLabels: [Int: String]  // slot -> headstamp name
     let showCameraPreview: Bool
+    /// Processed case image shown in the center (what the model sees).
+    var centerImage: CGImage? = nil
+    /// True when the latest frame showed no case.
+    var centerNoCase = false
+    /// Bin highlighted in the inspector (clicking a slice selects it).
+    @Binding var selectedBin: Int?
 
     var body: some View {
         GeometryReader { geo in
@@ -72,8 +82,19 @@ struct SorterWheelView: View {
                                     startAngle: endAngle, endAngle: startAngle, clockwise: true)
                         path.closeSubpath()
                     }
-                    .stroke(slot == targetSlot ? Color.accentColor : Color.secondary.opacity(0.3),
-                            lineWidth: slot == targetSlot ? 2.5 : 1)
+                    .stroke(slot == armSlot ? Color.accentColor : (slot == selectedBin ? Color.blue.opacity(0.6) : Color.secondary.opacity(0.3)),
+                            lineWidth: slot == armSlot ? 2.5 : (slot == selectedBin ? 2 : 1))
+
+                    if let queuedSlot, queuedSlot == slot, queuedSlot != armSlot {
+                        Path { path in
+                            path.addArc(center: center, radius: outerRadius,
+                                        startAngle: startAngle, endAngle: endAngle, clockwise: false)
+                            path.addArc(center: center, radius: innerRadius,
+                                        startAngle: endAngle, endAngle: startAngle, clockwise: true)
+                            path.closeSubpath()
+                        }
+                        .stroke(Color.accentColor.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    }
 
                     // Scoop indicator (semicircle on inner edge)
                     let scoopAngle = angleForSlot(slot)
@@ -95,25 +116,12 @@ struct SorterWheelView: View {
                         y: center.y + labelRadius * sin(angle.radians)
                     )
 
+                    // Display only: bins are edited in the Run inspector; clicking selects the bin there.
                     VStack(spacing: 2) {
-                        if slot == 0 {
-                            Text("Catch-All")
-                                .font(.system(size: max(9, size * 0.028), weight: .medium))
-                                .foregroundStyle(.orange)
-                        } else {
-                            Picker("", selection: slotBinding(for: slot)) {
-                                Text("Bin \(slot)").tag(nil as UUID?)
-                                if let model = appState.selectedModel {
-                                    ForEach(availableHeadstamps(for: slot, in: model)) { hs in
-                                        Text(hs.name).tag(hs.id as UUID?)
-                                    }
-                                }
-                            }
-                            .labelsHidden()
-                            .controlSize(.mini)
-                            .fixedSize()
-                        }
-
+                        Text(slot == 0 ? "Catch-all" : binTitle(slot))
+                            .font(.system(size: max(9, size * 0.026), weight: slot == selectedBin ? .bold : .medium))
+                            .foregroundStyle(slot == 0 ? .orange : .primary)
+                            .lineLimit(1)
                         Text("\(slotCounts[slot] ?? 0)")
                             .font(.system(size: max(8, size * 0.024), design: .monospaced))
                             .foregroundStyle(.secondary)
@@ -121,16 +129,25 @@ struct SorterWheelView: View {
                             .padding(.vertical, 1)
                             .background(.secondary.opacity(0.1), in: Capsule())
                     }
+                    .contentShape(Rectangle())
+                    .onTapGesture { selectedBin = slot }
+                    .help(slot == 0 ? "Catch-all (bin 0): everything not assigned to a bin" : "Bin \(slot) — click to edit in the inspector")
                     .position(labelPoint)
                 }
 
-                // Camera preview in center (optional)
-                if showCameraPreview, let frame = appState.camera.currentFrame {
-                    Image(decorative: frame, scale: 1.0)
+                // Center: the processed case image (what the model sees)
+                if showCameraPreview, let image = centerImage {
+                    Image(decorative: image, scale: 1.0)
                         .resizable()
-                        .aspectRatio(contentMode: .fill)
+                        .aspectRatio(contentMode: .fit)
                         .frame(width: innerRadius * 1.4, height: innerRadius * 1.4)
                         .clipShape(Circle())
+                        .position(center)
+                } else if showCameraPreview, centerNoCase {
+                    Circle()
+                        .fill(Color.secondary.opacity(0.1))
+                        .frame(width: innerRadius * 1.4, height: innerRadius * 1.4)
+                        .overlay(Text("No case").font(.caption).foregroundStyle(.secondary))
                         .position(center)
                 } else {
                     // Center pivot circle
@@ -140,12 +157,13 @@ struct SorterWheelView: View {
                         .position(center)
                 }
 
-                // Chute arm overlay — directly driven by targetSlot
+                // Chute arm: follows the arm's real position. The shape points to
+                // 12 o'clock while slot angles are measured from 3 o'clock, hence +90°.
                 ChuteArmShape(length: outerRadius * 0.85)
-                    .fill(Color.accentColor.opacity(0.6))
+                    .fill(Color.accentColor.opacity(armSlot == nil ? 0.25 : 0.6))
                     .frame(width: size, height: size)
-                    .rotationEffect(angleForSlot(targetSlot))
-                    .animation(.spring(response: 0.5, dampingFraction: 0.7), value: targetSlot)
+                    .rotationEffect(angleForSlot(armSlot ?? 0) + .degrees(90))
+                    .animation(.spring(response: 0.5, dampingFraction: 0.7), value: armSlot)
                     .position(center)
 
                 // Feed point indicator at 12 o'clock
@@ -199,7 +217,7 @@ struct SorterWheelView: View {
     }
 
     private func bucketFill(for slot: Int) -> Color {
-        if slot == targetSlot {
+        if slot == armSlot {
             return Color.accentColor.opacity(0.3)
         } else if slot == 0 {
             return Color.orange.opacity(0.15)
@@ -212,30 +230,16 @@ struct SorterWheelView: View {
 
     // MARK: - Slot Binding
 
-    private func availableHeadstamps(for slot: Int, in model: HeadstampModel) -> [Headstamp] {
-        model.headstamps
-            .filter { $0.slotAssignment == nil || $0.slotAssignment == slot }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    /// "Bin 3", "FC 20", or "FC 20 +2" when several headstamps share the bin.
+    private func binTitle(_ slot: Int) -> String {
+        let names = (appState.selectedModel?.headstamps ?? [])
+            .filter { $0.slotAssignment == slot }
+            .map(\.name)
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        guard let first = names.first else { return "Bin \(slot)" }
+        return names.count == 1 ? first : "\(first) +\(names.count - 1)"
     }
 
-    private func slotBinding(for slot: Int) -> Binding<UUID?> {
-        Binding(
-            get: { appState.selectedModel?.headstamps.first { $0.slotAssignment == slot }?.id },
-            set: { newId in
-                guard var model = appState.selectedModel else { return }
-                for i in 0..<model.headstamps.count {
-                    if model.headstamps[i].slotAssignment == slot {
-                        model.headstamps[i].slotAssignment = nil
-                    }
-                }
-                if let id = newId, let idx = model.headstamps.firstIndex(where: { $0.id == id }) {
-                    model.headstamps[idx].slotAssignment = slot
-                }
-                appState.updateModel(model)
-                appState.selectedModel = model
-            }
-        )
-    }
 }
 
 // MARK: - Chute Arm Shape

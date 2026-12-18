@@ -2,97 +2,79 @@
 //  ContentView.swift
 //  AICaseSorter
 //
+//  Main window: toolbar (active model, hardware status, next step), workflow sidebar with
+//  progress badges, and a problem banner above the current screen.
+//
 
+import SorterKit
 import SwiftUI
 
 enum NavItem: String, CaseIterable, Identifiable {
     case models = "Models"
+    case setup = "Setup"
     case train = "Train"
-    case review = "Review"
     case run = "Run"
+    case review = "Review"
 
     var id: String { rawValue }
 
     var icon: String {
         switch self {
         case .models: return "cube.box"
-        case .train: return "brain"
-        case .review: return "checklist.checked"
+        case .setup: return "scope"
+        case .train: return "camera.viewfinder"
         case .run: return "play.circle"
+        case .review: return "checklist.checked"
         }
     }
 }
 
 struct ContentView: View {
     @EnvironmentObject var appState: AppState
-    @State private var selectedItem: NavItem? = .models
+    @Environment(\.openSettings) private var openSettings
     @State private var showStartup = false
 
     var body: some View {
         NavigationSplitView {
-            List(NavItem.allCases, selection: $selectedItem) { item in
+            List(NavItem.allCases, selection: $appState.navigation) { item in
                 NavigationLink(value: item) {
                     Label(item.rawValue, systemImage: item.icon)
+                        .badge(badge(for: item))
                 }
             }
             .navigationTitle("AI Case Sorter")
             .listStyle(.sidebar)
-            .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 0) {
-                    Divider()
-                    HStack(spacing: 6) {
-                        SettingsLink {
-                            Image(systemName: "gearshape")
-                                .font(.caption)
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Settings (⌘,)")
-
-                        Spacer()
-
-                        Circle()
-                            .fill(connectionColor)
-                            .frame(width: 8, height: 8)
-                        Text(connectionText)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(.bar)
-                }
-            }
+            .navigationSplitViewColumnWidth(min: 170, ideal: 190)
         } detail: {
             VStack(spacing: 0) {
-                if appState.wizardState.isActive {
-                    WizardChecklistView(wizardState: appState.wizardState)
-                        .environmentObject(appState)
+                if let problem = appState.problem {
+                    ProblemBanner(problem: problem) {
+                        appState.perform(problem.action) { openSettings() }
+                    } dismiss: {
+                        appState.dismissedProblems.insert(problem.message)
+                    }
                 }
 
-                switch selectedItem {
-                case .models:
-                    ModelsView()
-                case .train:
-                    TrainView()
-                case .review:
-                    ReviewView()
-                case .run:
-                    RunView()
-                case .none:
-                    Text("Select a section")
+                switch appState.navigation {
+                case .models: ModelsView()
+                case .setup: SetupView()
+                case .train: TrainView()
+                case .run: RunView()
+                case .review: ReviewView()
+                case .none: Text("Select a section").frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-
-                StatusBarView()
             }
             .background(Color(nsColor: .windowBackgroundColor))
-            .onChange(of: appState.wizardState.navigationRequest) { _, tab in
-                if let tab {
-                    selectedItem = tab
-                    appState.wizardState.navigationRequest = nil
-                }
+        }
+        .frame(minWidth: 1000, minHeight: 650)
+        .toolbar {
+            ToolbarItem(placement: .navigation) { modelMenu }
+            ToolbarItemGroup(placement: .primaryAction) {
+                sorterChip
+                cameraChip
+                nextStepPill
             }
         }
-        .frame(minWidth: 900, minHeight: 600)
         .alert("Error", isPresented: $appState.showError) {
             Button("OK") { appState.errorMessage = nil }
         } message: {
@@ -102,33 +84,148 @@ struct ContentView: View {
             StartupConnectionSheet()
                 .environmentObject(appState)
         }
+        .sheet(isPresented: $appState.showNewModel) {
+            NewModelSheet()
+                .environmentObject(appState)
+        }
         .onAppear {
-            // Scan for available ports and cameras on launch
+            // Reconnect to the remembered sorter and camera; only ask if one isn't found.
             appState.serial.scanForPorts()
             appState.camera.scanForCameras()
-            // Show connection sheet if not already connected
-            if !appState.serial.connectionState.isConnected || !appState.camera.isCapturing {
+            let boardKnown = appState.serial.rememberedPort() != nil
+            if let camera = appState.camera.rememberedCamera(), !appState.camera.isCapturing {
+                appState.camera.startCapture(with: camera)
+            }
+            appState.serial.startWatchingForBoard()
+            if !boardKnown || appState.camera.rememberedCamera() == nil {
                 showStartup = true
             }
+            if appState.selectedModel != nil { appState.navigation = .train }
         }
     }
 
-    private var connectionColor: Color {
-        switch appState.serial.connectionState {
-        case .connected: return .green
-        case .connecting: return .yellow
-        case .disconnected: return .gray
-        case .error: return .red
+    // MARK: Sidebar badges
+
+    private func badge(for item: NavItem) -> Text? {
+        guard let model = appState.selectedModel else { return nil }
+        switch item {
+        case .setup:
+            let needsCheck = !appState.camera.isCapturing
+                || (model.isV2 && model.calibration == nil && model.calibrationSamples.isEmpty)
+            return needsCheck ? Text("!") : nil
+        case .train:
+            guard !model.headstamps.isEmpty else { return nil }
+            let ready = model.headstamps.filter { $0.imageCount >= AppState.readyCount }.count
+            return Text("\(ready)/\(model.headstamps.count)")
+        case .run:
+            return appState.runEngine.phase.isActive ? Text("●") : nil
+        case .review:
+            let waiting = appState.reviewCount + appState.confirmCount
+            return waiting > 0 ? Text("\(waiting)") : nil
+        case .models:
+            return nil
         }
     }
 
-    private var connectionText: String {
-        switch appState.serial.connectionState {
-        case .connected: return "Connected"
-        case .connecting: return "Connecting..."
-        case .disconnected: return "Disconnected"
-        case .error: return "Error"
+    // MARK: Toolbar
+
+    private var modelMenu: some View {
+        Menu {
+            ForEach(appState.models) { m in
+                Button {
+                    appState.selectedModel = m
+                } label: {
+                    if m.id == appState.selectedModel?.id {
+                        Label(m.name, systemImage: "checkmark")
+                    } else {
+                        Text(m.isTrained ? "\(m.name)  (trained)" : m.name)
+                    }
+                }
+            }
+            if !appState.models.isEmpty { Divider() }
+            Button("New Model…") { appState.showNewModel = true }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "cube.box")
+                Text(appState.selectedModel?.name ?? "Choose a model")
+                    .fontWeight(.semibold)
+            }
         }
+        .disabled(appState.runEngine.phase.isActive)
+        .help(appState.runEngine.phase.isActive ? "Stop the run to switch models" : "The model every screen works on (one per caliber)")
+    }
+
+    private var sorterChip: some View {
+        let state = appState.serial.connectionState
+        let (color, text): (Color, String) = {
+            switch state {
+            case .connected: return (.green, "Sorter")
+            case .connecting: return (.yellow, "Connecting…")
+            case .disconnected: return (.gray, "Sorter off")
+            case .error: return (.red, "Sorter error")
+            }
+        }()
+        return Button {
+            switch state {
+            case .connected: openSettings()
+            case .connecting: break
+            default: Task { await appState.serial.connectToFirstAvailable() }
+            }
+        } label: {
+            Label { Text(text) } icon: { Image(systemName: "circle.fill").foregroundStyle(color) }
+        }
+        .help(state.isConnected ? "Connected — click for hardware settings" : "Click to connect the sorter")
+    }
+
+    private var cameraChip: some View {
+        let on = appState.camera.isCapturing
+        return Button {
+            if on { appState.navigation = .setup } else { appState.camera.startCapture(); appState.navigation = .setup }
+        } label: {
+            Label { Text(on ? "Camera" : "Camera off") } icon: {
+                Image(systemName: "circle.fill").foregroundStyle(on ? .green : (appState.camera.lastError != nil ? .red : .gray))
+            }
+        }
+        .help(on ? "Camera running — click for Setup" : "Click to start the camera")
+    }
+
+    private var nextStepPill: some View {
+        let step = appState.nextStep
+        return Button {
+            appState.perform(step.action) { openSettings() }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: step.message == "Ready to sort" ? "checkmark.circle.fill" : "arrow.right.circle.fill")
+                    .foregroundStyle(.blue)
+                Text("Next: \(step.message)")
+            }
+        }
+        .help(step.detail ?? step.message)
+    }
+}
+
+/// Dismissible strip for hardware, camera and model problems, with a fix-it button.
+struct ProblemBanner: View {
+    let problem: AppState.FixIt
+    let fix: () -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Text(problem.message).lineLimit(2)
+            Spacer()
+            if problem.action != nil {
+                Button(problem.actionTitle, action: fix)
+            }
+            Button(action: dismiss) { Image(systemName: "xmark") }
+                .buttonStyle(.borderless)
+                .help("Dismiss")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Color.orange.opacity(0.12))
+        .overlay(alignment: .bottom) { Divider() }
     }
 }
 
@@ -182,9 +279,12 @@ struct StartupConnectionSheet: View {
                     Circle()
                         .fill(serialStatusColor)
                         .frame(width: 8, height: 8)
-                    Text(serialConnected ? "Connected" : "Disconnected")
+                    Text(serialConnected ? "Connected" : (appState.serial.connectionState == .connecting ? "Connecting…" : "Not connected"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+                if case .error(let message) = appState.serial.connectionState {
+                    Text(message).font(.caption).foregroundStyle(.orange)
                 }
 
                 HStack {
@@ -247,40 +347,34 @@ struct StartupConnectionSheet: View {
 
             // Actions
             HStack {
-                Button("Skip") {
-                    dismiss()
-                }
-
+                Text("You can change these later from the toolbar.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-
-                Button("Connect") {
-                    // Connect serial if a port is selected and not yet connected
-                    if !serialConnected, !selectedPortId.isEmpty,
-                       let port = appState.serial.availablePorts.first(where: { $0.id == selectedPortId }) {
-                        Task { try? await appState.serial.connect(to: port) }
-                    }
-                    // Start camera if selected and not yet active
-                    if !cameraActive, !selectedCameraId.isEmpty,
-                       let camera = appState.camera.availableCameras.first(where: { $0.id == selectedCameraId }) {
-                        appState.camera.startCapture(with: camera)
-                    }
-                    dismiss()
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(selectedPortId.isEmpty && selectedCameraId.isEmpty
-                          && !serialConnected && !cameraActive)
+                Button("Done") { dismiss() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
             }
         }
         .padding(24)
         .frame(width: 420)
         .onAppear {
-            // Auto-select if there's only one option
-            if appState.serial.availablePorts.count == 1 {
-                selectedPortId = appState.serial.availablePorts[0].id
-            }
-            if appState.camera.availableCameras.count == 1 {
-                selectedCameraId = appState.camera.availableCameras[0].id
-            }
+            // Show what's remembered/connected; otherwise preselect the likely device.
+            selectedPortId = appState.serial.rememberedPort()?.id
+                ?? appState.serial.availablePorts.first(where: \.isUSBSerial)?.id ?? ""
+            selectedCameraId = appState.camera.rememberedCamera()?.id
+                ?? appState.camera.availableCameras.first?.id ?? ""
+        }
+        // Picking a device connects to it right away.
+        .onChange(of: selectedPortId) { _, id in
+            guard !id.isEmpty, let port = appState.serial.availablePorts.first(where: { $0.id == id }),
+                  appState.serial.connectionState != .connecting,
+                  appState.serial.config.portPath != id || !serialConnected else { return }
+            Task { try? await appState.serial.connect(to: port) }
+        }
+        .onChange(of: selectedCameraId) { _, id in
+            guard !id.isEmpty, let camera = appState.camera.availableCameras.first(where: { $0.id == id }),
+                  !appState.camera.isActive(id) else { return }
+            appState.camera.startCapture(with: camera)
         }
     }
 }

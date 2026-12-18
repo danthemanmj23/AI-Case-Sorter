@@ -3,12 +3,12 @@
 //  AICaseSorter
 //
 
+import SorterKit
 import SwiftUI
 
 struct ModelsView: View {
     @EnvironmentObject var appState: AppState
-    @State private var selectedModel: HeadstampModel?
-    @State private var showNewModel = false
+    @State private var modelToDelete: HeadstampModel?
 
     var body: some View {
         Group {
@@ -18,11 +18,8 @@ struct ModelsView: View {
                 } description: {
                     Text("Create a model to start classifying headstamps")
                 } actions: {
-                    VStack(spacing: 12) {
-                        Button("Perfect Model Wizard") { appState.wizardState.isActive = true }
-                            .buttonStyle(.borderedProminent)
-                        Button("Create Model") { showNewModel = true }
-                    }
+                    Button("New Model…") { appState.showNewModel = true }
+                        .buttonStyle(.borderedProminent)
                 }
             } else {
                 HStack(spacing: 0) {
@@ -31,43 +28,32 @@ struct ModelsView: View {
                         HStack {
                             Text("Models").font(.headline)
                             Spacer()
-                            Menu {
-                                Button("Perfect Model Wizard...") { appState.wizardState.isActive = true }
-                                Divider()
-                                Button("New Model") { showNewModel = true }
-                            } label: {
-                                Image(systemName: "ellipsis.circle")
-                            }
-                            Button(action: { showNewModel = true }) {
+                            Button(action: { appState.showNewModel = true }) {
                                 Image(systemName: "plus")
                             }
+                            .help("New Model (⌘N)")
                         }
                         .padding()
 
-                        List(appState.models, selection: $selectedModel) { model in
+                        List(appState.models, selection: $appState.selectedModel) { model in
                             HStack {
                                 Image(systemName: model.isTrained ? "brain.fill" : "brain")
-                                    .foregroundStyle(model.isTrained ? .green : .secondary)
+                                    .foregroundStyle(model.isTrained ? .blue : .secondary)
+                                    .help(model.isTrained ? "Trained" : "Not trained yet")
                                     .frame(width: 20)
                                 VStack(alignment: .leading) {
                                     Text(model.name)
-                                    Text("\(model.headstamps.count) headstamps · \(model.totalImageCount) images")
+                                    let ready = model.headstamps.filter { $0.imageCount >= AppState.readyCount }.count
+                                    Text("\(model.totalImageCount) photos · \(ready) of \(model.headstamps.count) ready")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                if model.isTrained {
-                                    Image(systemName: "checkmark.seal.fill")
-                                        .foregroundStyle(.green)
-                                        .font(.caption)
-                                }
                             }
                             .padding(.vertical, 2)
                             .tag(model)
                             .contextMenu {
-                                Button("Delete", role: .destructive) {
-                                    appState.deleteModel(model)
-                                }
+                                Button("Delete…", role: .destructive) { modelToDelete = model }
                             }
                         }
                     }
@@ -75,8 +61,8 @@ struct ModelsView: View {
 
                     Divider()
 
-                    // Model Detail
-                    if let model = selectedModel {
+                    // Model Detail — always the live model; a deleted model's stale copy is never shown.
+                    if let id = appState.selectedModel?.id, let model = appState.models.first(where: { $0.id == id }) {
                         ModelDetailView(model: binding(for: model))
                             .environmentObject(appState)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -88,29 +74,21 @@ struct ModelsView: View {
             }
         }
         .navigationTitle("Models")
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button(action: { appState.wizardState.isActive = true }) {
-                    Image(systemName: "wand.and.stars")
-                }
-                .help("Perfect Model Wizard")
+        .confirmationDialog(deleteTitle, isPresented: Binding(get: { modelToDelete != nil },
+                                                              set: { if !$0 { modelToDelete = nil } })) {
+            Button("Delete Model and Photos", role: .destructive) {
+                if let m = modelToDelete { appState.deleteModel(m) }
+                modelToDelete = nil
+            }
+        } message: {
+            Text("This permanently deletes \(modelToDelete?.totalImageCount ?? 0) photos and the trained model.")
+        }
+    }
 
-                Button(action: { showNewModel = true }) {
-                    Image(systemName: "plus")
-                }
-            }
-        }
-        .sheet(isPresented: $showNewModel) {
-            NewModelSheet()
-                .environmentObject(appState)
-        }
-        .onChange(of: appState.wizardState.isActive) { _, active in
-            if active,
-               appState.wizardState.wizardModelId == nil,
-               appState.wizardState.currentStep(appState: appState) == .createModel {
-                showNewModel = true
-            }
-        }
+    private var deleteTitle: String {
+        guard let m = modelToDelete else { return "Delete model?" }
+        if appState.runEngine.phase.isActive && appState.selectedModel?.id == m.id { return "Stop the run before deleting \(m.name)." }
+        return "Delete “\(m.name)”?"
     }
 
     private func binding(for model: HeadstampModel) -> Binding<HeadstampModel> {
@@ -129,38 +107,24 @@ struct NewModelSheet: View {
     @Environment(\.dismiss) var dismiss
 
     @State private var name = ""
-    @State private var processingMode: ProcessingMode = .color
-    @State private var primerMaskMode: PrimerMaskMode = .maskPrimer
 
     var body: some View {
         VStack(spacing: 20) {
             Text("New Model").font(.headline)
 
             VStack(alignment: .leading, spacing: 12) {
-                TextField("Model Name", text: $name)
+                TextField("Model Name (e.g. .223 or 9mm)", text: $name)
                     .textFieldStyle(.roundedBorder)
-
-                Picker("Processing Mode", selection: $processingMode) {
-                    ForEach(ProcessingMode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
+                if let duplicate {
+                    Text("A model named “\(duplicate.name)” already exists.")
+                        .font(.caption).foregroundStyle(.orange)
                 }
-
-                Picker("Primer Mask", selection: $primerMaskMode) {
-                    ForEach(PrimerMaskMode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
+                Text("One model per caliber. Calibration and image processing are set in Setup and can change later with just a retrain.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(width: 280)
-
-            // Recommended button
-            Button("Use Recommended Settings") {
-                processingMode = .color
-                primerMaskMode = .maskPrimer
-            }
-            .font(.caption)
-            .foregroundStyle(.blue)
+            .frame(width: 300)
 
             HStack {
                 Button("Cancel") { dismiss() }
@@ -169,24 +133,24 @@ struct NewModelSheet: View {
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(name.isEmpty)
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || duplicate != nil)
             }
         }
         .padding()
         .frame(width: 380)
     }
 
+    private var duplicate: HeadstampModel? {
+        func key(_ s: String) -> String { String(s.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }) }
+        let k = key(name)
+        return k.isEmpty ? nil : appState.models.first { key($0.name) == k }
+    }
+
     private func createModel() {
-        var model = HeadstampModel(name: name)
-        model.processingMode = processingMode
-        model.primerMaskMode = primerMaskMode
+        let model = HeadstampModel(name: name.trimmingCharacters(in: .whitespaces))
         appState.models.append(model)
         appState.saveData()
-
-        // Track in wizard if active and no model tracked yet
-        if appState.wizardState.isActive && appState.wizardState.wizardModelId == nil {
-            appState.wizardState.wizardModelId = model.id
-        }
+        appState.selectedModel = model
     }
 }
 
@@ -202,22 +166,84 @@ struct ModelDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                // Progress (read-only; the toolbar's Next step is the first unfinished item)
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(appState.progress(for: model)) { step in
+                            HStack(spacing: 8) {
+                                Image(systemName: step.done ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(step.done ? .blue : .secondary)
+                                Text(step.title).fontWeight(step.done ? .regular : .medium)
+                                Text(step.detail).font(.caption).foregroundStyle(.secondary)
+                                Spacer()
+                                if !step.done {
+                                    Button("Go") {
+                                        appState.selectedModel = model
+                                        appState.navigation = step.destination
+                                    }
+                                    .controlSize(.small)
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Label("Progress", systemImage: "list.bullet.clipboard")
+                        .font(.headline)
+                }
+
                 // Model Settings
                 GroupBox {
                     VStack(alignment: .leading, spacing: 12) {
                         TextField("Name", text: $model.name)
                             .textFieldStyle(.roundedBorder)
 
+                        if model.isV2 {
+                            LabeledContent("Pipeline") {
+                                Text("v2 · located rim, raw crops").foregroundStyle(.secondary)
+                            }
+                            LabeledContent("Calibration") {
+                                if let cal = model.calibration {
+                                    Text(String(format: "Rim %.1f px (±%.1f), %d cases", cal.rimRadius, cal.rimMAD, cal.samples))
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    Text("Learning… \(model.calibrationSamples.count)/\(Calibrator.samplesNeeded) captures")
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                            if model.needsRetrainForRender {
+                                Label("Processing changed since training — retrain to apply", systemImage: "arrow.triangle.2.circlepath")
+                                    .font(.caption).foregroundStyle(.orange)
+                            }
+                            HStack {
+                                Text("Detection, calibration and image processing are in Setup; changing processing only needs a retrain.")
+                                Spacer()
+                                Button("Open Setup") { appState.navigation = .setup }.controlSize(.small)
+                            }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                        LabeledContent("Pipeline") {
+                            Text("Legacy (fixed crop)").foregroundStyle(.orange)
+                        }
                         Picker("Processing", selection: $model.processingMode) {
                             ForEach(ProcessingMode.allCases) { mode in
                                 Text(mode.rawValue).tag(mode)
                             }
                         }
+                        .disabled(model.totalImageCount > 0)
 
                         Picker("Primer Mask", selection: $model.primerMaskMode) {
                             ForEach(PrimerMaskMode.allCases) { mode in
                                 Text(mode.rawValue).tag(mode)
                             }
+                        }
+                        .disabled(model.totalImageCount > 0)
+
+                        if model.totalImageCount > 0 {
+                            Text("Locked: this model's images were captured with these settings, and Train and Run use the same ones. Change them in Setup only before capturing.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         }
                     }
                 } label: {
@@ -225,6 +251,7 @@ struct ModelDetailView: View {
                         .font(.headline)
                 }
 
+                if !model.isV2 {
                 // Processing Settings
                 GroupBox {
                     VStack(alignment: .leading, spacing: 12) {
@@ -259,6 +286,7 @@ struct ModelDetailView: View {
                     Label("Model Enhancer", systemImage: "wand.and.stars")
                         .font(.headline)
                 }
+                }
 
                 // Headstamps
                 GroupBox {
@@ -270,7 +298,12 @@ struct ModelDetailView: View {
                         let columns = [GridItem(.adaptive(minimum: 140, maximum: 200), spacing: 8)]
                         LazyVGrid(columns: columns, spacing: 8) {
                             ForEach(model.headstamps.sorted(by: { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending })) { hs in
-                                HeadstampCard(headstamp: hs, onDelete: { deleteHeadstamp(hs) })
+                                HeadstampCard(headstamp: hs,
+                                              others: model.headstamps.filter { $0.id != hs.id }
+                                                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending },
+                                              onRename: { renaming = hs; renameText = hs.name },
+                                              onMerge: { target in mergePending = (hs, target) },
+                                              onDelete: { headstampToDelete = hs })
                             }
                         }
                     }
@@ -299,8 +332,12 @@ struct ModelDetailView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Model Trained")
                                     .fontWeight(.medium)
-                                if let accuracy = model.trainingAccuracy {
-                                    Text("Accuracy: \(accuracy * 100, specifier: "%.1f")%")
+                                if let accuracy = model.validationAccuracy {
+                                    Text("Validation accuracy: \(accuracy * 100, specifier: "%.1f")%")
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                } else if let accuracy = model.trainingAccuracy {
+                                    Text("Training accuracy: \(accuracy * 100, specifier: "%.1f")%")
                                         .font(.callout)
                                         .foregroundStyle(.secondary)
                                 }
@@ -314,8 +351,8 @@ struct ModelDetailView: View {
                                 }
                             }
                             Spacer()
-                            if let path = model.trainedModelPath {
-                                Text(path)
+                            if let url = appState.storage.trainedModelURL(for: model) {
+                                Text(url.path)
                                     .font(.caption2)
                                     .foregroundStyle(.tertiary)
                                     .lineLimit(1)
@@ -360,22 +397,85 @@ struct ModelDetailView: View {
             ModelEnhancerView(model: $model)
                 .environmentObject(appState)
         }
+        .sheet(item: $renaming) { hs in
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Rename “\(hs.name)”").font(.headline)
+                TextField("Name", text: $renameText)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { commitRename(hs) }
+                if let renameError {
+                    Text(renameError).font(.caption).foregroundStyle(.orange)
+                }
+                HStack {
+                    Spacer()
+                    Button("Cancel") { renaming = nil; renameError = nil }
+                    Button("Rename") { commitRename(hs) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(renameText.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .padding()
+            .frame(width: 360)
+        }
+        .confirmationDialog(mergeTitle, isPresented: Binding(get: { mergePending != nil },
+                                                             set: { if !$0 { mergePending = nil } })) {
+            Button("Merge") {
+                if let m = mergePending { appState.mergeHeadstamp(m.source.id, into: m.target.id) }
+                mergePending = nil
+            }
+        } message: {
+            Text("Moves \(mergePending?.source.imageCount ?? 0) photos into “\(mergePending?.target.name ?? "")” and removes “\(mergePending?.source.name ?? "")”. Retrain afterwards.")
+        }
+        .confirmationDialog("Delete “\(headstampToDelete?.name ?? "")”?",
+                            isPresented: Binding(get: { headstampToDelete != nil },
+                                                 set: { if !$0 { headstampToDelete = nil } })) {
+            Button("Delete and Move Photos to Trash", role: .destructive) {
+                if let hs = headstampToDelete { appState.deleteHeadstamp(hs.id) }
+                headstampToDelete = nil
+            }
+        } message: {
+            Text("Its \(headstampToDelete?.imageCount ?? 0) photos go to the Trash (recoverable).")
+        }
     }
 
-    private func deleteHeadstamp(_ headstamp: Headstamp) {
-        model.headstamps.removeAll { $0.id == headstamp.id }
+    private var mergeTitle: String {
+        guard let m = mergePending else { return "Merge?" }
+        return "Merge “\(m.source.name)” into “\(m.target.name)”?"
     }
+
+    private func commitRename(_ hs: Headstamp) {
+        if let error = appState.renameHeadstamp(hs.id, to: renameText) {
+            renameError = error
+        } else {
+            renaming = nil
+            renameError = nil
+        }
+    }
+
+    @State var renaming: Headstamp?
+    @State var renameText = ""
+    @State var renameError: String?
+    @State var mergePending: (source: Headstamp, target: Headstamp)?
+    @State var headstampToDelete: Headstamp?
 }
 
 // MARK: - Headstamp Card
 
 struct HeadstampCard: View {
     let headstamp: Headstamp
+    let others: [Headstamp]
+    let onRename: () -> Void
+    let onMerge: (Headstamp) -> Void
     let onDelete: () -> Void
-    @State private var isHovering = false
 
     private var fillFraction: Double {
-        min(Double(headstamp.imageCount) / 20.0, 1.0)
+        min(Double(headstamp.imageCount) / Double(AppState.readyCount), 1.0)
+    }
+
+    private var color: Color {
+        if headstamp.imageCount >= AppState.readyCount { return .blue }
+        if headstamp.imageCount < AppState.minimumCount { return .orange }
+        return .secondary
     }
 
     var body: some View {
@@ -385,24 +485,37 @@ struct HeadstampCard: View {
                     .fontWeight(.medium)
                     .lineLimit(1)
                 Spacer()
-                if isHovering {
-                    Button(action: onDelete) {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.borderless)
-                    .transition(.opacity)
+                if let bin = headstamp.slotAssignment {
+                    Text("Bin \(bin)")
+                        .font(.caption2)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Color.blue.opacity(0.12), in: Capsule())
                 }
+                Menu {
+                    Button("Rename…", action: onRename)
+                    Menu("Merge into") {
+                        ForEach(others) { other in
+                            Button(other.name) { onMerge(other) }
+                        }
+                    }
+                    .disabled(others.isEmpty)
+                    Divider()
+                    Button("Delete…", role: .destructive, action: onDelete)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
             }
-            Text("\(headstamp.imageCount) images")
+            Text("\(headstamp.imageCount) photos\(headstamp.imageCount >= AppState.readyCount ? " ✓" : "")")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(color)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 2)
                         .fill(Color.secondary.opacity(0.15))
                     RoundedRectangle(cornerRadius: 2)
-                        .fill(fillFraction >= 1.0 ? Color.green : Color.accentColor)
+                        .fill(color == .secondary ? Color.accentColor : color)
                         .frame(width: geo.size.width * fillFraction)
                 }
             }
@@ -417,10 +530,9 @@ struct HeadstampCard: View {
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(Color.secondary.opacity(0.15), lineWidth: 1)
         )
-        .onHover { hovering in
-            withAnimation(.easeInOut(duration: 0.15)) {
-                isHovering = hovering
-            }
+        .contextMenu {
+            Button("Rename…", action: onRename)
+            Button("Delete…", role: .destructive, action: onDelete)
         }
     }
 }
@@ -508,24 +620,9 @@ struct ModelEnhancerView: View {
 
                     Divider()
 
-                    Picker("Processing Mode", selection: $processingMode) {
-                        Text("Color").tag(ProcessingMode.color)
-                        Text("GSBlur").tag(ProcessingMode.grayscaleBlur)
-                        Text("B&W").tag(ProcessingMode.blackAndWhite)
-                        Text("Edges").tag(ProcessingMode.edgesOnly)
-                    }
-                    .pickerStyle(.segmented)
-
-                    if processingMode == .grayscaleBlur {
-                        HStack {
-                            Text("Blur Size:")
-                            Stepper("\(blurSize)", value: $blurSize, in: 1...100)
-                        }
-                        HStack {
-                            Text("Blur:")
-                            Stepper("\(blurAmount)", value: $blurAmount, in: 1...20)
-                        }
-                    }
+                    Text("Enhanced copies keep \(model.name)'s processing (\(model.processingMode.rawValue)); images are rotated, not reprocessed.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 .padding(8)
             }
@@ -600,11 +697,9 @@ struct ModelEnhancerView: View {
             // Step 1: Create the new model and directories
             let newModel = await MainActor.run { () -> HeadstampModel in
                 var m = HeadstampModel(name: enhancedModelName)
-                m.processingMode = processingMode
-                m.blurSize = blurSize
-                m.blurAmount = blurAmount
-                m.primerMaskMode = model.primerMaskMode
-                m.primerMaskRadius = model.primerMaskRadius
+                // Images are copied/rotated, never reprocessed, so the copy must keep
+                // the source model's processing settings.
+                m.processing = model.processing
                 return m
             }
 
@@ -713,11 +808,6 @@ struct ModelEnhancerView: View {
                 appState.models.append(finalModel)
                 appState.saveData()
 
-                // Track in wizard if active
-                if appState.wizardState.isActive {
-                    appState.wizardState.enhancedModelId = finalModel.id
-                }
-
                 progress = 1.0
                 statusMessage = "Enhancement complete!"
                 isProcessing = false
@@ -727,29 +817,7 @@ struct ModelEnhancerView: View {
     }
 
     /// Rotate a CGImage by the given angle in degrees.
-    private static func rotateImage(_ image: CGImage, byDegrees degrees: Double) -> CGImage? {
-        if degrees == 0 { return image }
-
-        let radians = degrees * .pi / 180.0
-        let width = image.width
-        let height = image.height
-        let size = CGSize(width: width, height: height)
-
-        guard let context = CGContext(
-            data: nil,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: width * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-
-        context.translateBy(x: size.width / 2, y: size.height / 2)
-        context.rotate(by: radians)
-        context.translateBy(x: -size.width / 2, y: -size.height / 2)
-        context.draw(image, in: CGRect(origin: .zero, size: size))
-
-        return context.makeImage()
+    nonisolated private static func rotateImage(_ image: CGImage, byDegrees degrees: Double) -> CGImage? {
+        ImageProcessor.rotate(image, degrees: degrees)
     }
 }

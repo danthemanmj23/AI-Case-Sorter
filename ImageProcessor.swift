@@ -3,12 +3,14 @@
 //  AICaseSorter
 //
 
+import SorterKit
 import Foundation
 import CoreImage
 import CoreGraphics
 
-/// Shared image processor for consistent processing across Fine Tuning, Train, and Run
-class ImageProcessor {
+/// Shared image processor for consistent processing across Fine Tuning, Train, and Run.
+/// Stateless apart from a thread-safe CIContext, so it is safe to use off the main thread.
+nonisolated final class ImageProcessor: @unchecked Sendable {
     private let ciContext = CIContext()
     
     struct ProcessingConfig {
@@ -41,30 +43,31 @@ class ImageProcessor {
             primerMaskRadius = 35  // Percentage of brass radius
         }
         
-        /// Create config from image processing config and model settings
+        /// Rig settings (where the case is) + the model's processing settings.
         static func from(imageConfig: ImageProcessingConfig, model: HeadstampModel?) -> ProcessingConfig {
+            let processing = model?.processing
+                ?? ProcessingSettings(processingMode: imageConfig.processingMode,
+                                      primerMaskRadius: imageConfig.primerMaskRadius)
+            return from(imageConfig: imageConfig, processing: processing)
+        }
+
+        static func from(imageConfig: ImageProcessingConfig, processing: ProcessingSettings,
+                         circle: (x: Double, y: Double, radius: Double)? = nil) -> ProcessingConfig {
             var config = ProcessingConfig()
-            config.circleX = imageConfig.circleX
-            config.circleY = imageConfig.circleY
-            config.circleRadius = imageConfig.circleRadius
+            config.circleX = circle?.x ?? imageConfig.circleX
+            config.circleY = circle?.y ?? imageConfig.circleY
+            config.circleRadius = circle?.radius ?? imageConfig.circleRadius
             config.cropPadding = imageConfig.cropPadding
-            config.processingMode = imageConfig.processingMode
-            
-            // Primer mask radius comes from imageConfig (Fine Tuning)
-            config.primerMaskRadius = imageConfig.primerMaskRadius
-            
-            if let model = model {
-                config.blurSize = model.blurSize
-                config.blurAmount = model.blurAmount
-                config.threshold = model.threshold
-                // Primer mask mode (on/off/primer-only) comes from model
-                config.primerMaskMode = model.primerMaskMode
-            }
-            
+            config.processingMode = processing.processingMode
+            config.primerMaskMode = processing.primerMaskMode
+            config.primerMaskRadius = processing.primerMaskRadius
+            config.blurSize = processing.blurSize
+            config.blurAmount = processing.blurAmount
+            config.threshold = processing.threshold
             return config
         }
     }
-    
+
     struct DetectionConfig {
         var expectedBrassRadius: Double
         var brightnessThreshold: Int  // 0-255, pixels brighter than this are "brass"
@@ -77,6 +80,51 @@ class ImageProcessor {
         }
     }
     
+    struct PreparedCase: @unchecked Sendable {
+        let image: CGImage
+        let circle: (x: Double, y: Double, radius: Double)
+        /// False when Manual mode (fixed circle) was used.
+        let detected: Bool
+        /// Size of the camera frame the circle refers to (pixels, top-left origin).
+        var frameSize: CGSize = .zero
+    }
+
+    /// The one pipeline used by Train, Run, Review and Fine Tuning:
+    /// locate the case (Automatic or Manual) → crop → process → circular mask → primer mask.
+    /// Returns nil in Automatic mode when no case is visible (empty pocket).
+    func prepareCase(from frame: CGImage, rig: ImageProcessingConfig, processing: ProcessingSettings) -> PreparedCase? {
+        var circle = (x: rig.circleX, y: rig.circleY, radius: rig.circleRadius)
+        var detected = false
+        if rig.detectionMode == .automatic {
+            guard let found = detectBrassCircle(in: frame, config: .from(imageConfig: rig)) else { return nil }
+            circle = found
+            detected = true
+        }
+        let config = ProcessingConfig.from(imageConfig: rig, processing: processing, circle: circle)
+        guard let image = process(image: frame, config: config) else { return nil }
+        return PreparedCase(image: image, circle: circle, detected: detected,
+                            frameSize: CGSize(width: frame.width, height: frame.height))
+    }
+
+    /// Rotates an image about its center, keeping its size (corners are cropped).
+    static func rotate(_ image: CGImage, degrees: Double) -> CGImage? {
+        if degrees.truncatingRemainder(dividingBy: 360) == 0 { return image }
+        let radians = degrees * .pi / 180.0
+        let size = CGSize(width: image.width, height: image.height)
+        guard let context = CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+            bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(origin: .zero, size: size))
+        context.translateBy(x: size.width / 2, y: size.height / 2)
+        context.rotate(by: radians)
+        context.translateBy(x: -size.width / 2, y: -size.height / 2)
+        context.draw(image, in: CGRect(origin: .zero, size: size))
+        return context.makeImage()
+    }
+
     /// Process an image with the given configuration
     func process(image: CGImage, config: ProcessingConfig) -> CGImage? {
         var ciImage = CIImage(cgImage: image)
